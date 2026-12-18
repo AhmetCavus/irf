@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto'
+import assert from 'node:assert/strict'
+import example from '../examples/observe.json' with { type: 'json' }
+import { parsePolicy } from '../core/policy.ts'
+import { claim, jobKey, type Job } from './services/jobs.ts'
+
+const port = Number(process.argv[2])
+assert.ok(Number.isInteger(port) && port > 1024 && port < 65536)
+Object.assign(process.env, {
+  DB_ENGINE: 'mongodb',
+  DB_URI: `mongodb://127.0.0.1:${port}/irf_test_${randomUUID()}`,
+  PORT: '0',
+  JWT_SECRET: randomUUID(),
+  INITIAL_ADMIN_PASS: randomUUID(),
+  INITIAL_ADMIN_USER: 'test',
+  MODELDIR: 'models',
+})
+const { Yappio } = await import('yappio')
+const { mongoJobs } = await import('./repositories/jobs.ts')
+const app = new Yappio()
+await app.start()
+const policy = parsePolicy(example)
+const jobs = await mongoJobs(policy)
+const key = jobKey(policy, 42)
+const job: Job = {
+  key,
+  pr: 42,
+  generation: 1,
+  revision: 'test',
+  state: 'queued',
+  due: 0,
+  attempt: 0,
+  requestedAt: Date.now(),
+  deliveries: [],
+}
+const inserted = await Promise.all([jobs.save(null, job), jobs.save(null, job)])
+assert.equal(inserted.filter(Boolean).length, 1)
+assert.equal(await jobs.next(1), key)
+const claimed = await Promise.all([claim(jobs, key), claim(jobs, key)])
+assert.equal(claimed.filter(Boolean).length, 1)
+assert.equal(await jobs.next(Date.now()), undefined)
+assert.equal((await claim(await mongoJobs(policy), key, Date.now() + 310000))?.attempt, 2)
+const { default: records } = await import('./models/history.model.ts')
+const { history } = await import('./services/history.ts')
+const { compose } = await import('../core/report.ts')
+const { resolve } = await import('../core/specification.ts')
+const { inventory } = await import('../core/inventory.ts')
+const review = {
+  pr: 42,
+  head: 'a',
+  target: 'b',
+  base: 'b',
+  repository: policy.repository,
+  intent: resolve('', new Map(), new Map(), policy),
+  inventory: inventory(
+    [{ path: 'change', changes: 1, patch: '@@ -0,0 +1 @@\n+PRIVATE-CANARY-991', status: 'added' }],
+    1,
+    policy,
+  ),
+  analysis: { groups: [], examined: [], bytes: 0, elapsed: 0, gaps: ['Local endpoint unavailable'] },
+  evidence: [],
+  gaps: [],
+}
+const facts = history(job, review, compose(review), policy, 123, job.requestedAt)
+await jobs.record(facts)
+await jobs.record(facts)
+const rows = await records.model.find().lean()
+assert.equal(rows.length, 1)
+assert.doesNotMatch(JSON.stringify(rows), /PRIVATE-CANARY/)
+assert.equal(rows[0].expires.getTime(), facts.created + policy.retentionDays * 86400000)
+assert.ok((await records.model.collection.indexes()).some((i) => i.expireAfterSeconds === 0))
+console.log('MongoDB replay, lease exclusion, recovery, history, canary and TTL index passed')
+process.exit(0)

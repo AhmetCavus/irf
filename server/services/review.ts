@@ -1,0 +1,130 @@
+import { history, type History } from './history.ts'
+import { analyze, type Generate } from '../../core/analysis.ts'
+import { evidence } from '../../core/evidence.ts'
+import { inventory } from '../../core/inventory.ts'
+import { digest, type Policy } from '../../core/policy.ts'
+import { compose, refresh, type Review } from '../../core/report.ts'
+import { declaration, resolve } from '../../core/specification.ts'
+import type { githubRepository } from '../repositories/github.ts'
+import { claim, identity, owns, release, transition, type Job, type Jobs, type Pull } from './jobs.ts'
+
+type Github = ReturnType<typeof githubRepository>
+export type Services = {
+  record: (facts: History) => Promise<void>
+  jobs: Jobs
+  github: Github
+  policy: () => Policy
+  generate: Generate
+}
+
+async function observeRuns(github: Github, head: string, blobs: Map<string, string>) {
+  try {
+    return { runs: await github.runs(head, blobs), gaps: [] }
+  } catch {
+    return { runs: [], gaps: ['CI observations unavailable'] }
+  }
+}
+
+async function collect(services: Services, job: Job, pull: Pull, policy: Policy) {
+  const { github } = services
+  const root = declaration(pull.body)?.root
+  const [diff, left, right] = await Promise.all([
+    github.files(job.pr, pull),
+    github.tree(pull.target),
+    github.tree(pull.head),
+  ])
+  const [baseline, candidate, ci] = await Promise.all([
+    github.documents(left.blobs, root),
+    github.documents(right.blobs, root),
+    observeRuns(github, pull.head, right.blobs),
+  ])
+  const intent = resolve(pull.body, baseline.files, candidate.files, policy)
+  const changes = inventory(diff.files, pull.total, policy)
+  const facts = evidence(intent.criteria, policy, pull.head, ci.runs)
+  const current = await github.pull(job.pr)
+  if (identity(current, services.policy()) !== job.revision || !owns(job, await services.jobs.get(job.key)))
+    return null
+  const analysis = await analyze(policy.local, intent, changes, services.generate)
+  const review: Review = {
+    repository: policy.repository,
+    pr: job.pr,
+    head: pull.head,
+    target: pull.target,
+    base: diff.base,
+    inventory: changes,
+    intent,
+    evidence: facts,
+    analysis,
+    gaps: [...diff.gaps, ...left.gaps, ...right.gaps, ...baseline.gaps, ...candidate.gaps, ...ci.gaps],
+  }
+  return { review, ciDigest: digest(ci), blobs: right.blobs }
+}
+
+async function processJob(services: Services, job: Job) {
+  const started = Date.now()
+  const { jobs, github, policy } = services
+  const live = await github.pull(job.pr)
+  const config = policy()
+  const current = () => jobs.get(job.key)
+  const same = async () => identity(await github.pull(job.pr), policy()) === job.revision
+  const save = (changes: Partial<Job>) =>
+    transition(jobs, job.key, async (row) =>
+      row && owns(job, row) ? { ...row, ...changes, lease: undefined, attempt: 0 } : null,
+    )
+  const nextPoll = () => Date.now() + 300000
+  const unchanged = job.revision === identity(live, config) && live.status === 'ready'
+  if (unchanged && job.state === 'published') {
+    const { blobs } = await github.tree(live.head)
+    if (digest(await observeRuns(github, live.head, blobs)) === job.publishedDigest) {
+      await save({ due: nextPoll() })
+      return
+    }
+  }
+  const authorized = async () =>
+    job.requestComment !== undefined && github.authorized(job.pr, job.requestComment)
+  const collected =
+    unchanged && job.state === 'queued' && (await authorized())
+      ? await collect(services, job, live, config)
+      : null
+  const report = collected && compose(collected.review)
+  const id = await github.reportId(job.pr, job.commentId)
+  const fresh = async () =>
+    collected &&
+    digest(await observeRuns(github, live.head, collected.blobs)) === collected.ciDigest &&
+    (await authorized()) &&
+    (await same())
+  const publish = Boolean(report && (await fresh()))
+  if (!owns(job, await current())) return
+  const commentId = await github.publish(job.pr, id, publish && report ? report.body : refresh)
+  if (publish && collected && report) {
+    // Reconcile changes between the last read and GitHub's non-transactional write.
+    const stillCurrent = await fresh()
+    const row = await current()
+    if (stillCurrent && owns(job, row)) {
+      await services.record(history(job, collected.review, report, config, commentId, started))
+      if (await save({ commentId, state: 'published', publishedDigest: collected.ciDigest, due: nextPoll() }))
+        return
+    }
+    const latest = await current()
+    if (latest?.lease?.token !== job.lease?.token || (latest?.lease?.until ?? 0) <= Date.now()) return
+    await github.publish(job.pr, commentId, refresh)
+  }
+  await save({
+    commentId,
+    state: 'idle',
+    generation: job.generation + 1,
+    revision: identity(await github.pull(job.pr), policy()),
+  })
+}
+
+export async function work(services: Services, key: string) {
+  const job = await claim(services.jobs, key)
+  if (!job) return
+  try {
+    await processJob(services, job)
+  } catch {
+    console.error('IRF review pending retry')
+  } finally {
+    await release(services.jobs, job)
+  }
+}

@@ -1,0 +1,50 @@
+# Running Observe
+
+This is a manual pilot for one operator, one selected repository and one worker. Start with a disposable repository. Keep existing protections unchanged. IRF creates no checks and has no approval, merge, dispatch or code execution path.
+
+## Development
+
+Use Node.js 24 with native TypeScript support. From the repository root, `npm ci --ignore-scripts`, `npm run check` and `npm test` exercise the public core and the public parts of the adapters. Run `node verification/local.integration.ts` for the CPU endpoint protocol test against a temporary loopback stub.
+
+The host additionally needs the private Yappio runtime. In a trusted development environment with the private npm registry configured for the host, run `npm install --prefix server --ignore-scripts --package-lock=false` and `npm run check:host`. Keep registry configuration and credentials outside the checkout. The root lockfile contains public dependencies only.
+
+For a disposable persistence test run the following from the project root. The test uses synthetic credentials and a random database. The last command removes only this test stack and its volumes.
+
+```sh
+docker compose -p irf-observe-test -f verification/compose.yaml up -d --wait
+address=$(docker compose -p irf-observe-test -f verification/compose.yaml port mongo 27017)
+node server/mongo.integration.ts "${address##*:}"
+docker compose -p irf-observe-test -f verification/compose.yaml down -v
+```
+
+## Trusted configuration
+
+1. Register an operator-owned GitHub App on the disposable repository only. Subscribe to [issue comments and pull requests](https://docs.github.com/en/webhooks/webhook-events-and-payloads). Configure JSON delivery with a webhook secret. Expose only `POST /irf/webhook` over HTTPS. Preserve the original body and GitHub headers. Keep Yappio administration and MongoDB private.
+2. Grant read access for metadata, contents, pull requests, [Actions](https://docs.github.com/en/rest/actions/workflow-jobs) and [checks](https://docs.github.com/en/rest/checks/runs). Grant [Issues write](https://docs.github.com/en/rest/issues/comments) for the single report. The installation token is scoped to the configured repository. Verify these permissions on the disposable installation before any pilot.
+3. Copy [the synthetic policy](../examples/observe.json) outside the checkout. Replace all identifiers. Use the bot account ID for `botId`, the App ID for `appId` and a distinct human user ID for `operatorId`. The human must have live write or admin access. A trusted operator controls the policy file. No PR contents configure the service.
+4. Set `IRF_POLICY_FILE`, `IRF_WEBHOOK_SECRET` and `IRF_PRIVATE_KEY_FILE`. Supply Yappio's `DB_ENGINE=mongodb`, `DB_URI`, `PORT`, `JWT_SECRET`, `INITIAL_ADMIN_USER` and `INITIAL_ADMIN_PASS` through the deployment environment. Leave `MODELDIR` at its default and sockets disabled. Start a single instance with `npm start`. Restart after identity or retention changes.
+5. The local adapter uses an Ollama-compatible JSON generation endpoint at `127.0.0.1` on the configured port. Use a preinstalled model with cloud features, tools and prompt logging disabled. Deny provider egress. Set `local` to `null` for deterministic reports only. Defaults are 32,000 request bytes and 60 seconds. Responses are limited to 65,536 bytes. The adapter rejects redirects.
+
+## Issuer contract
+
+Use one proposal and unique string task IDs in the PR body. For example, the synthetic checkout PR declares
+
+```text
+Proposal: openspec/changes/safe-payment-retries/proposal.md
+Tasks: 1.1, 1.2
+Delivery: partial
+Evidence: retry-success, retry-response-lost
+```
+
+The adapter reads regular Git blobs for the proposal, sibling `tasks.md`, nested change specs and project specs on both target and head. Use OpenSpec requirement and scenario headings. Start a requirement title with its stable criterion ID, for example `R1 Retry a transient failure`. Bind IDs to tasks in trusted policy. Use task `*` for standing checks. Unmapped scenarios remain unverified. For changed guarantees, explain the change in a new or updated `## Rationale` section in the proposal. Structural detection does not grant human acceptance. Final delivery leaves whole-proposal verification pending.
+
+Each trusted binding identifies a job name, producer App ID, workflow ID, workflow path and approved Git blob SHA of the workflow file. Only a same-repository push workflow testing the exact head is eligible. A synthetic merge result cannot establish that fact. Verify the approved workflow actually tests the intended revision and behaviour. The PR's evidence list is informational. Use literal repository-relative prefixes for `protectedPrefixes` and optional `scopePrefixes` to flag work outside the expected area. Both names of a rename are checked.
+
+## Pilot replay
+
+- Before reading an IRF report, have a human label the full diff and record critical behaviour, file, side and lines. Use the [scorecard](../verification/pilot-scorecard.md) to record misses before making any time comparison.
+- On a ready same-repository PR post exactly `/irf review` as a new standalone comment. Redeliver that event and confirm one effective job and one App report. Verify a separate review command updates the same comment. Try a draft and an unauthorized actor and inspect the ignored reasons.
+- Change the head, target or proposal during a slow request. Expect a refresh notice. Re-request manually. Stop the local endpoint and confirm deterministic facts, incomplete status, retry instructions and zero cloud requests. Restore it and retry. Record report IDs, revisions and outcomes without raw code.
+- Confirm zero IRF required checks before and after the exercise. Disable webhook delivery and stop the worker to pause. Remove the installation to revoke access. Clear outstanding work in the isolated pilot database before resuming on a different installation.
+
+The worker checks published reviews every five minutes while records remain active. A concurrent GitHub update can briefly race publication. The worker rechecks after writing and reconciles the same comment. Delivery and history records expire by MongoDB TTL, by default 30 days after activity or observation respectively. GitHub comments and database backups have separate lifetimes. History contains hashed paths and criterion references, evidence facts, anchors and timings. Treat reports as private to the repository. Model output filtering is heuristic. Keep sensitive projects outside the pilot until an operator has verified the data path.

@@ -1,0 +1,34 @@
+# Observe verification · 18 December 2026
+
+## Partial delivery
+
+```text
+Proposal: openspec/changes/observe-proposal-bound-reviews/proposal.md
+Tasks: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4.1
+Delivery: partial
+Evidence: public typecheck, host typecheck, fixture tests, loopback integration, MongoDB integration, strict OpenSpec validation
+```
+
+No requirement changes. The implementation uses one trusted policy, a loopback Ollama-compatible endpoint and pinned GitHub Actions push jobs. This deliberately leaves evidence for synthetic merge revisions unverified.
+
+## Executed locally
+
+| Evidence | Result |
+| --- | --- |
+| `npm run check` and `npm run check:host` | Both passed with Node 24 and TypeScript 5.9 |
+| `npm test` | 25 tests passed across all 16 proposal scenarios and Observe fixtures V-01 through V-15 |
+| `node verification/local.integration.ts` | A loopback stub exercised timeout, redirect rejection, response limits and recovery |
+| `node server/mongo.integration.ts` with the disposable MongoDB port | Yappio and MongoDB 7 passed concurrent insert, exclusive lease, expiry recovery, idempotent history, canary and TTL index checks |
+| `openspec validate observe-proposal-bound-reviews --strict` | Passed |
+
+The checkout test supplied six synthetic paths and controlled model output. The report focused on the payment writer, its test and the checkout caller. It listed the three supporting paths, showed R1 as verified and R2 as unverified, and deferred task 1.3. The known expected set matched. The test proves the handling of structured input. It cannot establish model accuracy or independent human recall.
+
+Fixture logs were captured during a provider exception and a simulated publication failure. The controlled canary was absent from job data, report text, retained records and captured error arguments. The persistence test also checked the stored history and expiry index. Actual TTL deletion time, backup deletion, deployed logging and provider retention remain unmeasured.
+
+## Open evidence
+
+- **4.2** Independent full-diff labels are unavailable. Critical recall, missed issues, false findings and time savings remain unmeasured.
+- **4.3** No disposable GitHub App installation was configured for this run. GitHub transport and conflicting revisions were simulated. Live permissions, redelivery, report ownership, outage recovery, required checks and rollback remain unverified. The loopback stub used no production model.
+- **4.4** The operator has not recorded a next-slice decision. The pilot remains Observe-only. No branch protection or repository settings changed.
+
+See the [pilot procedure](../docs/observe.md) and [operator scorecard](pilot-scorecard.md). Later-slice matrix entries remain unrun.
