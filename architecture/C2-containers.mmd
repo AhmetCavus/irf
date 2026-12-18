@@ -1,0 +1,7 @@
+flowchart TD
+    gh["GitHub App API and events"] -->|"Verified delivery"| app["IRF service · API and worker"]
+    app -->|"Claims, results and audit"| db[("MongoDB")]
+    app -->|"Short-lived context"| local["Local CPU model"]
+    app -.->|"Explicitly allowed only"| cloud["Optional cloud endpoint"]
+    app -->|"Checks and report"| gh
+    browser["Operator browser"] -.->|"Private inbox later"| app

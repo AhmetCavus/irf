@@ -1,0 +1,10 @@
+flowchart TD
+    issuer["Issuer or coding agent"] -->|"PR, tasks and tests"| gh["GitHub PR and repository"]
+    owner["Human maintainer"] -->|"Review, acknowledge, merge"| gh
+    gh -->|"Events, diff and specification"| irf["IRF · self-hosted"]
+    gh -->|"Build request"| ci["Repository CI"]
+    ci -->|"Results for exact revision"| gh
+    irf -->|"Report and checks"| gh
+    irf -->|"Selected context"| llm["Allowed inference endpoint"]
+    llm -->|"Advisory analysis"| irf
+    irf -->|"Private inbox later"| owner
