@@ -1,0 +1,19 @@
+flowchart TD
+    intake["Event and command handler"] -->|"Resolve live state"| run["Review coordinator"]
+    run --> spec["OpenSpec adapter"]
+    run --> diff["Diff inventory and context"]
+    run --> ci["CI evidence reader"]
+    spec --> rules["Contract and policy evaluator"]
+    ci --> rules
+    diff --> rules
+    diff --> focus["Behaviour groups and focus"]
+    rules -->|"Mandatory items"| focus
+    spec --> focus
+    focus --> model["Inference gateway"]
+    model -->|"Grounded suggestions"| report["Report composer"]
+    rules --> gate["Deterministic check evaluator"]
+    run -->|"Freshness and human actions"| gate
+    gate --> publish["GitHub publisher"]
+    report --> publish
+    publish --> history[("Review and proposal history")]
+    history -.->|"Previous checkpoint"| run
