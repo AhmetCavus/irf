@@ -1,3 +1,4 @@
+import { compareFocus } from '../verification/compare-focus.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture } from './fixture.ts'
@@ -364,4 +365,98 @@ test('authorization revoked after queueing prevents inference', async () => {
   await work(p.services, p.job().key)
   assert.equal(calls, 0)
   assert.equal(p.job().state, 'idle')
+})
+
+test('focus comparison identifies unselected labels and matches the base name of a rename', async () => {
+  const p = pilot()
+  p.live.head = 'a'.repeat(40)
+  p.live.target = 'b'.repeat(40)
+  const base = 'c'.repeat(40)
+  p.live.total = 4
+  p.services.github.files = async () => ({
+    base,
+    gaps: [],
+    files: ['new.ts', 'other.ts', 'support.ts', 'extra.ts'].map((path, i) => ({
+      path,
+      previous: i === 0 ? 'prior.ts' : undefined,
+      status: i === 0 ? 'renamed' : 'modified',
+      changes: 2,
+      patch: '@@ -10 +41 @@\n-previous()\n+updated()',
+    })),
+  })
+  p.services.generate = async () => ({
+    groups: [
+      {
+        severity: 'high',
+        observation: 'A prior condition was removed.',
+        impact: 'Failures may be hidden.',
+        inspect: 'Check the regression test.',
+        anchors: [{ file: 0, side: 'base', line: 10 }],
+      },
+    ],
+  })
+  await p.run()
+  const labels = {
+    repository: p.policy.repositoryId,
+    pr: 42,
+    head: p.live.head,
+    target: p.live.target,
+    base,
+    labels: [
+      { path: 'prior.ts', side: 'base', start: 9, end: 10 },
+      { path: 'new.ts', side: 'head', start: 41, end: 41 },
+      { path: 'other.ts', side: 'head', start: 41, end: 41 },
+    ],
+  }
+  const facts = p.records[0]
+  assert.deepEqual(compareFocus(labels, facts), {
+    labelled: 3,
+    highlighted: [1],
+    focusOnly: [2],
+    missedFocus: [3],
+    bypassOnly: [],
+    inconclusive: [],
+  })
+  assert.doesNotMatch(JSON.stringify(facts), /prior\.ts|new\.ts|other\.ts/)
+  assert.throws(() => compareFocus({ ...labels, head: base }, facts), /revision/)
+  assert.throws(() => compareFocus({ ...labels, repository: 123 }, facts), /revision/)
+})
+
+test('one-file visibility is distinct from a highlight and truncated reports are inconclusive', async () => {
+  const p = pilot()
+  p.live.head = 'a'.repeat(40)
+  p.live.target = 'b'.repeat(40)
+  const files = p.services.github.files
+  p.services.github.files = async (...args) => {
+    const diff = await files(...args)
+    diff.files[0].changes = 3
+    diff.files[0].patch = '@@ -0,0 +41,3 @@\n+retry()\n+persist()\n+finish()'
+    return { ...diff, base: p.live.target }
+  }
+  await p.run()
+  const input = {
+    repository: p.policy.repositoryId,
+    pr: 42,
+    head: p.live.head,
+    base: p.live.target,
+    target: p.live.target,
+    labels: [
+      { path: 'src/payments/Writer.ts', side: 'head', start: 41, end: 41 },
+      { path: 'src/payments/Writer.ts', side: 'head', start: 42, end: 43 },
+    ],
+  }
+  const facts = p.records[0]
+  assert.ok(facts && typeof facts === 'object')
+  assert.deepEqual(compareFocus(input, facts), {
+    labelled: 2,
+    highlighted: [1],
+    focusOnly: [],
+    missedFocus: [],
+    bypassOnly: [2],
+    inconclusive: [],
+  })
+  for (const change of [{ truncated: true }, { inventoried: 0 }]) {
+    assert.deepEqual(compareFocus(input, { ...facts, ...change }).inconclusive, [1, 2])
+  }
+  assert.throws(() => compareFocus(input, { ...facts, focusPaths: undefined }))
 })

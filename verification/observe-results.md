@@ -32,3 +32,11 @@ Fixture logs were captured during a provider exception and a simulated publicati
 - **4.4** The operator has not recorded a next-slice decision. The pilot remains Observe-only. No branch protection or repository settings changed.
 
 See the [pilot procedure](../docs/observe.md) and [operator scorecard](pilot-scorecard.md). Later-slice matrix entries remain unrun.
+
+## 19 December follow-up · partial delivery for 4.2 and 4.4
+
+The [local comparison](pilot-scorecard.md#compare-a-blind-assessment-with-one-published-review) checks labelled ranges against a published review of the same PR, comparison base, target and head. New history records retain hashed focus paths and a truncation flag. Existing records remain unchanged.
+
+Both TypeScript checks and 27 fixture tests passed. A controlled three-label test identified one line highlight, one selected file without a matching anchor and one file outside focus. A one-file test separated visibility from highlighting. The isolated MongoDB 7 test recovered the comparison data without the original path or source canary.
+
+These are synthetic observations. Independent human misses remain unmeasured. Live GitHub replay, conflicting revisions and outage recovery on a disposable installation remain open under 4.3. No operator decision has been recorded.

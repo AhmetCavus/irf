@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import example from '../examples/observe.json' with { type: 'json' }
 import { parsePolicy } from '../core/policy.ts'
+import { compareFocus } from '../verification/compare-focus.ts'
 import { claim, jobKey, type Job } from './services/jobs.ts'
 
 const port = Number(process.argv[2])
@@ -47,13 +48,13 @@ const { resolve } = await import('../core/specification.ts')
 const { inventory } = await import('../core/inventory.ts')
 const review = {
   pr: 42,
-  head: 'a',
-  target: 'b',
-  base: 'b',
+  head: 'a'.repeat(40),
+  target: 'b'.repeat(40),
+  base: 'c'.repeat(40),
   repository: policy.repository,
   intent: resolve('', new Map(), new Map(), policy),
   inventory: inventory(
-    [{ path: 'change', changes: 1, patch: '@@ -0,0 +1 @@\n+PRIVATE-CANARY-991', status: 'added' }],
+    [{ path: 'private-path.ts', changes: 1, patch: '@@ -0,0 +1 @@\n+PRIVATE-CANARY-991', status: 'added' }],
     1,
     policy,
   ),
@@ -66,7 +67,16 @@ await jobs.record(facts)
 await jobs.record(facts)
 const rows = await records.model.find().lean()
 assert.equal(rows.length, 1)
-assert.doesNotMatch(JSON.stringify(rows), /PRIVATE-CANARY/)
+assert.doesNotMatch(JSON.stringify(rows), /PRIVATE-CANARY|private-path/)
+const assessment = {
+  repository: policy.repositoryId,
+  pr: review.pr,
+  head: review.head,
+  target: review.target,
+  base: review.base,
+  labels: [{ path: 'private-path.ts', side: 'head', start: 1, end: 1 }],
+}
+assert.deepEqual(compareFocus(assessment, rows[0].facts).bypassOnly, [1])
 assert.equal(rows[0].expires.getTime(), facts.created + policy.retentionDays * 86400000)
 assert.ok((await records.model.collection.indexes()).some((i) => i.expireAfterSeconds === 0))
 console.log('MongoDB replay, lease exclusion, recovery, history, canary and TTL index passed')

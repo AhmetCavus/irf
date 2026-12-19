@@ -12,6 +12,10 @@ export function history(
 ) {
   const { analysis, inventory, intent } = review
   const created = Date.now()
+  function pathHash(index: number, side: 'base' | 'head') {
+    const file = inventory.files[index]
+    return digest(side === 'base' ? (file.previous ?? file.path) : file.path)
+  }
   // Allowlist facts here. No Markdown, model prose, source, PR body or arbitrary error text.
   return {
     key: digest([job.key, job.generation, job.revision, job.requestedAt]),
@@ -43,7 +47,7 @@ export function history(
     groups: report.view.groups.map((g) => ({
       severity: g.severity,
       anchors: g.anchors.map((a) => ({
-        path: digest(inventory.files[a.file].path),
+        path: pathHash(a.file, a.side),
         side: a.side,
         line: a.line,
       })),
@@ -52,6 +56,11 @@ export function history(
     inventoried: inventory.files.length,
     examined: analysis.examined.length,
     focused: report.view.bypass ? null : report.view.selected.size,
+    truncated: report.truncated,
+    focusPaths: [...report.view.selected].map((index) => ({
+      base: inventory.files[index].status === 'added' ? null : pathHash(index, 'base'),
+      head: inventory.files[index].status === 'removed' ? null : pathHash(index, 'head'),
+    })),
     gaps: report.gaps.length,
     route: analysis.bytes ? 'loopback' : 'none',
     model: policy.local?.model,

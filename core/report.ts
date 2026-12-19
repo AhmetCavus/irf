@@ -139,7 +139,8 @@ export function compose(review: Review) {
   }
   rows.push('', diff + ' · Human review required. Retry with `/irf review`.')
   let body = rows.join('\n')
-  if (body.length > 64000) {
+  const truncated = body.length > 64000
+  if (truncated) {
     gaps.push('Comment size limit')
     body =
       refresh.replace('Refresh needed', 'Incomplete analysis') +
@@ -152,5 +153,5 @@ export function compose(review: Review) {
         .slice(0, 62500)
         .replace(/\n[^\n]*$/, '')
   }
-  return { body, view, gaps }
+  return { body, view, gaps, truncated }
 }

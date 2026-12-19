@@ -27,3 +27,42 @@ Copy one row per reviewed PR. Use a separate blind human assessment of the whole
 | Current mode, proposed mode, operator, date and reason | — |
 
 There is no automatic promotion. Retain the last verified level if the evidence is insufficient.
+
+## Compare a blind assessment with one published review
+
+Before opening the report, record one representative changed range for each critical behaviour. Save the private labels outside the repository. Use the numeric GitHub repository ID, PR number and full commit SHAs. The comparison base is the merge base. The target is the trusted branch tip. Use the old name for a base-side rename and the new name for a head-side rename.
+
+```json
+{
+  "repository": 1001,
+  "pr": 42,
+  "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "target": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "base": "cccccccccccccccccccccccccccccccccccccccc",
+  "labels": [
+    { "path": "src/payments/Writer.ts", "side": "head", "start": 41, "end": 52 }
+  ]
+}
+```
+
+Export just the matching published generation's `IrfHistory.facts` object as private JSON. Older records without hashed focus paths cannot be scored. Run locally with Node 24.
+
+```sh
+node verification/compare-focus.ts /private/labels.json /private/facts.json
+```
+
+Each output list contains one-based label numbers. Check the original report before judging whether it explained the risk.
+
+| Result | Interpretation |
+| --- | --- |
+| `highlighted` | An advisory anchor fell within the labelled range on the same side. |
+| `focusOnly` | The file was selected without a matching line anchor. |
+| `bypassOnly` | A single file was fully visible without a matching line anchor. |
+| `missedFocus` | The labelled file was outside the focus set and had no matching anchor. Check the path and side for transcription errors. |
+| `inconclusive` | The report was truncated, the inventory count differed, or the label could not be matched to the single file. |
+
+Record every miss and its impact before considering time savings. Keep an empty assessment unmeasured. Use an alias and label numbers for shared results. Keep the original label files, review facts and raw code private.
+
+| PR alias · generation | Label number | Result | Human judgement | Missed impact or unresolved question |
+| --- | --- | --- | --- | --- |
+| — | — | — | — | — |
