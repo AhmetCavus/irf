@@ -9,7 +9,8 @@ RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
 FROM node:24.20.0-bookworm-slim AS administration
 WORKDIR /app/admin
 COPY admin/package*.json ./
-RUN npm ci --ignore-scripts --no-audit --no-fund
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
+    npm ci --ignore-scripts --no-audit --no-fund
 COPY admin ./
 RUN npm run build
 

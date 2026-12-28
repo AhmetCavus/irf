@@ -4,8 +4,8 @@ This is the final implementation of [account-based-admin-frontend](../openspec/c
 
 ## Automated checks
 
-- `npm run check`, `npm run check:host`, `npm run check --prefix admin` and `npm run build --prefix admin` passed. Install the root and admin dependencies first. The host check also requires the private Yappio package.
-- `npm test` passed 57 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
+- `npm run check`, `npm run check:host`, `npm run check --prefix admin` and `npm run build --prefix admin` passed. Install the root and admin dependencies first. The host and admin builds need the private registry for Yappio and its browser client.
+- `npm test` passed 58 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
 - `openspec validate --all --strict` passed the change and both existing specifications.
 
 ## Disposable deployment exercise
@@ -18,6 +18,14 @@ Hosted and standalone Compose configurations resolved for `setup`, `managed` and
 - After restart, a simulated GitHub outage kept both entries and the last sync time visible with a warning. Retry, pause, replacement of the test key and confirmed resume succeeded.
 - Synthetic jobs and history included an unrelated installation, an unknown repository and the same PR number under both authorized repositories. Account counts, repository searches, pagination, incomplete analysis, report links and full-diff links were checked. Unexpected source fields were absent from the returned data.
 - Two simultaneous signed requests for PR 42 with distinct head revisions and a shared delivery ID went through the Yappio host, MongoDB and the single worker. Replaying both requests produced exactly two mock publications in total. The mock checked the full-diff destination and repository separation. Each stored history record matched its own revision and comment ID.
+
+## Yappio administrator sessions
+
+Tasks 3.2, 4.1 and 4.2 cover this follow-up. In a disposable managed deployment, a browser verified that a loopback login issued a Secure, HttpOnly, SameSite=Strict cookie scoped to `/authenticate`. Reload rotated the cookie and opened the dashboard. No access token appeared in web storage. A second tab restored the session, signing out cleared both tabs, and a reload stayed signed out. Removing the cookie also required a new login.
+
+A simulated GitHub registration returned to the workspace and completed the exchange without another login. A two-repository run kept the selected Yoster agent across a reload and removed private content on a simulated 403. A temporary loopback HTTPS proxy with a test certificate and a 45-second access token exercised automatic renewal. The browser accepted the test certificate for this check only.
+
+On the managed host, loopback login, reload, cookie rotation and two-tab sign-out passed. LAN HTTP still served the dashboard after login. A synthetic LAN browser test confirmed that plain HTTP receives no session cookie and requires sign-in after reload. The public setup path returned 404 and the saved account remained paused.
 
 ## Yoster app connections and private LAN access
 

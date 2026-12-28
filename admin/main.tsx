@@ -15,18 +15,8 @@ import {
   Settings,
   X,
 } from 'lucide-react'
-import {
-  Badge,
-  post,
-  session,
-  reason,
-  time,
-  type Page,
-  type View,
-  type Action,
-  type Query,
-  type Preview,
-} from './common'
+import { Badge, time, type Page, type View, type Action, type Query, type Preview } from './common'
+import { client, authenticate, post, reason } from './session'
 import { Connection } from './connection'
 import { Dashboard, Collection } from './views'
 import { PreferencesEditor } from './preferences'
@@ -70,6 +60,7 @@ const initial = (page: Page): Query => ({
 })
 
 function Admin() {
+  const [restoring, setRestoring] = useState(true)
   const [signed, setSigned] = useState(false)
   const [otp, setOtp] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -86,13 +77,20 @@ function Admin() {
     setOpen(false)
     setError('')
   }
-  session.expire = () => {
-    sequence.current++
-    setSigned(false)
-    setOtp(false)
-    go('Dashboard')
-    setError('Your session ended. Sign in again.')
-  }
+  useEffect(() => {
+    const unsubscribe = client.subscribe((event) => {
+      if (event.type !== 'signed_out') return
+      sequence.current++
+      setSigned(false)
+      setOtp(false)
+      go('Dashboard')
+      if (event.reason === 'refresh_rejected') setError('Your session ended. Sign in again.')
+    })
+    void run(async () => {
+      if ((await client.restoreSession()).success) await enterWorkspace()
+    }).finally(() => setRestoring(false))
+    return unsubscribe
+  }, [])
   async function run(task: () => Promise<void>) {
     setBusy(true)
     setError('')
@@ -109,37 +107,33 @@ function Admin() {
     const form = new FormData(event.currentTarget)
     event.currentTarget.reset()
     void run(async () => {
-      if (otp) {
-        session.token = (await post<{ token: string }>({ otp: form.get('otp') }, '/otp/verify')).token
-      } else {
-        const { data } = await post<{ data: { token: string; otp: boolean } }>(
-          { email: form.get('login'), password: form.get('password') },
-          '/authenticate',
-        )
-        session.token = data.token
-        if (data.otp) {
-          setOtp(true)
-          return
-        }
+      if ((await authenticate(form)) === 'otp') {
+        setOtp(true)
+        return
       }
-      await post({ action: 'status' })
-      setSigned(true)
-      if (callback.has('code') || callback.has('state')) {
-        const code = callback.get('code'),
-          state = callback.get('state')
-        callback.delete('code')
-        callback.delete('state')
-        const expected = sessionStorage.getItem('registration')
-        sessionStorage.removeItem('registration')
-        go('Connection')
-        if (!code || !expected || expected !== state) {
-          setError('Registration did not match this session. Start again.')
-          return
-        }
-        await post({ action: 'exchange', code, state })
-        setRefresh((v) => v + 1)
-      }
+      setOtp(false)
+      await enterWorkspace()
     })
+  }
+  async function enterWorkspace() {
+    await post({ action: 'status' })
+    if (!client.isInitialized()) return
+    setSigned(true)
+    if (callback.has('code') || callback.has('state')) {
+      const code = callback.get('code'),
+        state = callback.get('state')
+      callback.delete('code')
+      callback.delete('state')
+      const expected = sessionStorage.getItem('registration')
+      sessionStorage.removeItem('registration')
+      go('Connection')
+      if (!code || !expected || expected !== state) {
+        setError('Registration did not match this session. Start again.')
+        return
+      }
+      await post({ action: 'exchange', code, state })
+      setRefresh((v) => v + 1)
+    }
   }
   const act: Action = (body, after) =>
     void run(async () => {
@@ -147,7 +141,7 @@ function Admin() {
         setRefresh((v) => v + 1)
         throw error
       })
-      if (!session.token) return
+      if (!client.isInitialized()) return
       if (after) after(result)
       else setRefresh((v) => v + 1)
     })
@@ -182,6 +176,7 @@ function Admin() {
       {error}
     </Alert>
   )
+  if (restoring) return <LinearProgress aria-label="Restoring session" />
   if (!signed)
     return (
       <div className="login">
@@ -196,6 +191,12 @@ function Admin() {
                 ? 'Enter the verification code sent to your email.'
                 : 'Use your Yappio account to manage GitHub connections and reviews.'}
           </p>
+          {!window.isSecureContext && (
+            <Alert severity="warning">
+              This connection is unencrypted. Use private HTTPS or a localhost tunnel to stay signed in after
+              a reload.
+            </Alert>
+          )}
           {notice}
           <form onSubmit={signIn} className="stack">
             {otp ? (
@@ -236,7 +237,7 @@ function Admin() {
             {otp && (
               <Button
                 onClick={() => {
-                  session.token = ''
+                  client.reset()
                   setOtp(false)
                 }}
               >
@@ -280,12 +281,7 @@ function Admin() {
           </div>
           <small>{status?.running ? 'Observe active' : 'Reviews off'}</small>
         </div>
-        <button
-          onClick={() => {
-            session.token = ''
-            location.replace('/setup')
-          }}
-        >
+        <button disabled={busy} onClick={() => void run(() => client.signOut())}>
           <LogOut size={17} />
           Sign out
         </button>

@@ -85,6 +85,10 @@ async function start() {
   const mode = process.env.IRF_MODE ?? 'observe'
   if (mode !== 'setup' && mode !== 'observe' && mode !== 'managed') throw new Error('Invalid IRF_MODE')
   const review = mode === 'observe' ? reviewConfiguration() : null
+  const adminOrigin = process.env.IRF_ADMIN_ORIGIN || 'http://127.0.0.1:8101'
+  const origins = mode === 'managed' && adminOrigins(adminOrigin, process.env.IRF_ADMIN_LAN_IP)
+  // Yappio reads session settings at construction. Plain HTTP LAN access is memory-only.
+  if (origins) process.env.SESSION_ALLOWED_ORIGINS = adminOrigin
   const app = new Yappio({
     platform: {
       enabled: true,
@@ -105,9 +109,6 @@ async function start() {
       : undefined
   const managed = setup && managedSession(setup, recordActivity)
   let controller = managed && webhookController(managed.hook)
-  const origins =
-    setup &&
-    adminOrigins(process.env.IRF_ADMIN_ORIGIN || 'http://127.0.0.1:8101', process.env.IRF_ADMIN_LAN_IP)
   let listen: (() => Promise<void>) | undefined
   app.use((server) => {
     server.use(

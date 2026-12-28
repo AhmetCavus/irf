@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button, TextField, Alert, MenuItem } from '@mui/material'
-import { Badge, External, post, reason, time, type Props, type Target, type Preview } from './common'
+import { Badge, External, time, type Props, type Target, type Preview } from './common'
+import { post, reason } from './session'
 import { Confirmation } from './preferences'
 
 function Credentials({ status, busy, act }: Props) {

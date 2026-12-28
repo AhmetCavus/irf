@@ -84,22 +84,3 @@ export function Pager({ query, set, more }: { query: Query; set: (query: Query) 
     </div>
   )
 }
-export class SafeError extends Error {}
-export async function post<T>(body: object, path = '/setup/api'): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (session.token) headers.Authorization = 'Bearer ' + session.token
-  const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error' })
-  if (path === '/setup/api' && [401, 403].includes(res.status)) {
-    session.token = ''
-    session.expire()
-    throw new SafeError('Sign in with a current administrator account.')
-  }
-  if (!res.ok && path !== '/setup/api') throw new SafeError('Sign-in failed. Check your credentials.')
-  const result = await res.json()
-  if (!res.ok) throw new SafeError(result.error || 'Request failed. Please retry.')
-  return result
-}
-export function reason(error: unknown) {
-  return error instanceof SafeError ? error.message : 'Connection unavailable. Check the service and retry.'
-}
-export const session = { token: '', expire: () => {} }

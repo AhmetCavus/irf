@@ -29,7 +29,13 @@ test('LAN access requires explicit private IP, exact host and matching POST orig
 test('the published admin port serves the sign-in flow and rejects unrelated Yappio routes', () => {
   for (const url of ['/setup', '/setup.css', '/setup.js', '/github-return.html?code=test'])
     assert.ok(adminRoute({ method: 'GET', url, headers: {} }))
-  for (const url of ['/authenticate', '/otp/verify', '/setup/api'])
+  for (const url of [
+    '/authenticate',
+    '/authenticate/refresh',
+    '/authenticate/logout',
+    '/otp/verify',
+    '/setup/api',
+  ])
     assert.ok(adminRoute({ method: 'POST', url, headers: {} }))
   for (const url of [
     '/webhook',
@@ -40,5 +46,19 @@ test('the published admin port serves the sign-in flow and rejects unrelated Yap
     '/authenticate/register',
   ]) {
     for (const method of ['GET', 'POST']) assert.equal(adminRoute({ method, url, headers: {} }), false)
+  }
+})
+
+test('session requests are POST-only and bound to the exact private workspace origin', () => {
+  const host = 'admin.internal:8443'
+  const origin = 'https://' + host
+  const allowed = adminOrigins(origin)
+  for (const url of ['/authenticate/refresh', '/authenticate/logout']) {
+    const req = { method: 'POST', url, headers: { host, origin } }
+    assert.equal(requestOrigin(allowed, req), origin)
+    assert.equal(requestOrigin(allowed, { ...req, headers: { host } }), undefined)
+    assert.equal(requestOrigin(allowed, { ...req, headers: { host, origin: 'http://' + host } }), undefined)
+    assert.equal(adminRoute({ ...req, method: 'GET' }), false)
+    assert.equal(adminRoute({ ...req, url: url + '/extra' }), false)
   }
 })

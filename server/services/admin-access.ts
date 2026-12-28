@@ -28,7 +28,13 @@ export function requestOrigin(origins: Map<string, string>, req: Request) {
 }
 
 const pages = new Set(['/setup', '/setup.js', '/setup.css', '/github-return.html'])
-const actions = new Set(['/authenticate', '/otp/verify', '/setup/api'])
+const actions = new Set([
+  '/authenticate',
+  '/authenticate/refresh',
+  '/authenticate/logout',
+  '/otp/verify',
+  '/setup/api',
+])
 
 // The LAN socket must not expose Yappio's generic APIs or the GitHub webhook.
 export function adminRoute(req: Request) {
