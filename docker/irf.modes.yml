@@ -1,0 +1,24 @@
+# Compose extends exactly one mode. Setup never mounts GitHub credentials.
+services:
+  setup:
+    environment:
+      IRF_MODE: setup
+      IRF_WEBHOOK_SECRET: ""
+  observe:
+    environment:
+      IRF_MODE: observe
+      IRF_POLICY_FILE: /run/irf/observe.json
+      IRF_PRIVATE_KEY_FILE: /run/irf/github-app.pem
+    volumes:
+      - type: bind
+        source: ${IRF_POLICY_FILE:-/etc/irf/observe.json}
+        target: /run/irf/observe.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${IRF_PRIVATE_KEY_FILE:-/etc/irf/github-app.pem}
+        target: /run/irf/github-app.pem
+        read_only: true
+        bind:
+          create_host_path: false

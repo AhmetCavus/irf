@@ -7,6 +7,7 @@
     "test": "node --test --test-isolation=none tests/*.test.ts",
     "check": "tsc --noEmit",
     "check:host": "tsc --noEmit -p server",
+    "check:yoster": "node verification/yoster.ts",
     "start": "node server/index.ts"
   },
   "dependencies": {

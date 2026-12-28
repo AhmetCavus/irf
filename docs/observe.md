@@ -27,6 +27,18 @@ docker compose -p irf-observe-test -f verification/compose.yaml down -v
 
 ## Docker with Yoster
 
+### Start before connecting GitHub
+
+To check hosting before registering the GitHub App, copy `.env.example` to a private `.env` and set `IRF_MODE=setup`. Set `DB_URI_DOCKER` for the shared database, `JWT_SECRET` and `INITIAL_ADMIN_PASS`. Use independent random secrets. Leave the GitHub files and ingress unconfigured until the App is ready.
+
+Setup mode starts Yappio and initializes MongoDB. The internal health response identifies the app as **Intelligent Review Focus (setup)**. Docker skips both GitHub mounts, the review worker stays off and `POST /irf/webhook` returns 503.
+
+When ready, complete [trusted configuration](#trusted-configuration), set `IRF_MODE=observe`, rerun the local check and recreate the container. Observe is the default when the mode is omitted. Missing GitHub files never trigger an automatic switch to setup.
+
+### Build and start
+
+Run `npm run check:yoster` on the Docker host from the project root after installing the public dependencies. It checks the local settings and files for the selected mode without printing secrets. A successful check does not verify database access, container permissions or the GitHub installation.
+
 1. Make the project directory and its root `.env` available to Yoster. The [manifest](../yappai.host.yaml) declares one service, `irf-api`, on the existing `dev-proxy` network. Set `DB_URI_DOCKER` to the shared MongoDB URI with credentials scoped to `irf_observe`. The sample URI without credentials is for the isolated pilot below.
 2. Build from a trusted checkout. Both Docker modes use BuildKit to mount an npm configuration during dependency installation. The [default registry file](../docker/registry.npmrc.example) points to Verdaccio on the Docker host. If authentication is required, set `IRF_NPMRC_FILE` to a private npmrc readable by the Compose client, including Yoster for managed builds. Relative paths start in `docker/`. Keep the resulting image private while Yappio redistribution terms are pending.
 3. In Yoster, select **Intelligent Review Focus** and start it with a build. Yoster checks `http://irf-api:4000/yappio/health` internally. The hosted stack publishes no host port. To run the same stack from the project root, use
@@ -35,9 +47,11 @@ docker compose -p irf-observe-test -f verification/compose.yaml down -v
    docker compose --env-file .env -f docker/docker-compose.yml up -d --build --wait
    ```
 
-4. Set the hostname in a copy of the [Traefik template](../docker/traefik.yml) and install that copy in the shared dynamic configuration directory behind the HTTPS ingress. The route allows only `POST /irf/webhook`. Set the corresponding HTTPS URL on the GitHub App. Keep health and management routes internal.
+4. In Observe mode, set the hostname in a copy of the [Traefik template](../docker/traefik.yml) and install that copy in the shared dynamic configuration directory behind the HTTPS ingress. The route allows only `POST /irf/webhook`. Set the corresponding HTTPS URL on the GitHub App. Keep health and management routes internal.
 
 Run one instance. Recreate the container after environment changes or replacement of a mounted file. From the CLI, add `--force-recreate` to the startup command.
+
+Yoster reports the same error for a build failure and a failed container creation. If the image already built, run `docker compose --env-file .env -f docker/docker-compose.yml up -d --no-build --wait` locally to retry startup and see the Docker error. A missing bind source means the file must exist on the Docker host. Keep private keys, policy files and credentials out of Git.
 
 ## Standalone Docker pilot
 

@@ -56,3 +56,9 @@ Partial delivery for tasks 1.2, 1.3, 3.4 and 4.1 of `observe-proposal-bound-revi
 Both TypeScript checks, all 28 fixture tests, strict OpenSpec validation and the loopback integration passed. On disposable MongoDB 7, both collections had their indexes before the job repository was constructed. Concurrent inserts and claims each had one winner. The worker skipped an active lease, recovered it after expiry and ignored another repository's jobs. Replaying a history entry preserved the original facts and expiration.
 
 A separate upgrade check seeded the previous indexes and synthetic records. Startup reused the indexes, the worker claimed the existing job and the history remained readable. These checks verified the expiration timestamps and TTL configuration. They did not measure deletion timing or access a live pilot database.
+
+## 28 December follow-up · Yoster startup
+
+Partial delivery for tasks 1.1, 1.2 and 4.1 of `observe-proposal-bound-reviews`. Docker rejected missing GitHub bind sources after a successful build. Explicit setup mode allows the operator to verify the host and database before connecting GitHub. Observe remains the default and its review requirements are unchanged.
+
+The Yoster server's Compose client built and started IRF in setup mode. Its internal health request returned 200 with a healthy database and the setup label. The webhook returned 503. Docker reported no mounts or published ports. In a separate disposable stack with synthetic GitHub configuration and the mode omitted, health returned 200, an invalid signature returned 401 and a signed ping returned 204. Both TypeScript checks and all 31 tests passed. No live GitHub installation or external webhook delivery was exercised.
