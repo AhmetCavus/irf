@@ -22,3 +22,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+  managed:
+    environment:
+      IRF_MODE: managed
+      IRF_CONFIGURATION_DIR: /var/lib/irf
+      IRF_WEBHOOK_SECRET: ""
+    ports:
+      - "127.0.0.1:8101:4000"
+    volumes:
+      - irf-configuration:/var/lib/irf

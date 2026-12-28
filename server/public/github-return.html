@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Returning to IRF</title>
+<script>
+  // Yappio serves this static callback before request logging. Keep the code out of subsequent URLs on the wire.
+  location.replace('/setup#' + location.search.slice(1))
+</script>

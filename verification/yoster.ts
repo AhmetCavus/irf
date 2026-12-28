@@ -24,9 +24,9 @@ export function yosterIssues(env: NodeJS.ProcessEnv) {
   } catch {
     issues.push('Set DB_URI_DOCKER to an authenticated shared MongoDB URI for irf_observe.')
   }
-  if (env.IRF_MODE === 'setup') return issues
+  if (env.IRF_MODE === 'setup' || env.IRF_MODE === 'managed') return issues
   if (env.IRF_MODE !== undefined && env.IRF_MODE !== 'observe') {
-    issues.push('Set IRF_MODE to setup or observe.')
+    issues.push('Set IRF_MODE to setup, managed or observe.')
   }
   if (!env.IRF_WEBHOOK_SECRET?.trim()) issues.push('Set IRF_WEBHOOK_SECRET in the IRF .env file.')
   for (const name of ['IRF_POLICY_FILE', 'IRF_PRIVATE_KEY_FILE']) {
@@ -50,6 +50,7 @@ if (import.meta.main) {
     const issues = yosterIssues(env)
     for (const issue of issues) console.error(issue)
     if (issues.length) process.exitCode = 1
+    else if (env.IRF_MODE === 'managed') console.log('IRF hosting settings checked. Verify GitHub in the private setup page.')
     else if (env.IRF_MODE === 'setup') console.log('IRF setup configuration checked locally. Reviews are disabled.')
     else console.log('IRF Observe configuration checked locally. External services were not contacted.')
   } catch {

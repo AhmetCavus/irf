@@ -29,6 +29,7 @@ IRF targets self-hosted, local-first operation with GitHub-native review and a p
 - [Synthetic payment-retry example](examples/payment-retries.md)
 - [Archived Observe proposal](openspec/changes/archive/2026-12-28-observe-proposal-bound-reviews/proposal.md)
 - [Pull request review specification](openspec/specs/pr-review/spec.md)
+- [Connect GitHub through the private admin page](docs/github-onboarding.md)
 - [Run the Observe pilot](docs/observe.md)
 - [Acceptance matrix](verification/acceptance-matrix.csv) and [verification results](verification/observe-results.md)
 

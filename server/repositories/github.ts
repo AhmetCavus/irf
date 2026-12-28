@@ -5,22 +5,36 @@ import { createAppAuth } from '@octokit/auth-app'
 import type { Policy } from '../../core/policy.ts'
 import type { Pull } from '../services/jobs.ts'
 
-export async function installation(policy: Policy, privateKey: string) {
-  const silent = { debug() {}, info() {}, warn() {}, error() {} }
-  const auth = createAppAuth({ appId: policy.appId, privateKey, log: silent })
+export const reviewPermissions = {
+  contents: 'read',
+  pull_requests: 'read',
+  issues: 'write',
+  actions: 'read',
+  checks: 'read',
+} as const
+
+const silent = { debug() {}, info() {}, warn() {}, error() {} }
+
+export function githubClient(auth?: string) {
+  return new Octokit({ auth, log: silent, request: { timeout: 15000, redirect: 'error' } })
+}
+
+export function appAuth(appId: number, privateKey: string) {
+  return createAppAuth({ appId, privateKey, log: silent, request: githubClient().request })
+}
+
+export async function installation(
+  policy: Pick<Policy, 'appId' | 'repositoryId' | 'installationId'>,
+  privateKey: string,
+) {
+  const auth = appAuth(policy.appId, privateKey)
   const { token } = await auth({
     type: 'installation',
     installationId: policy.installationId,
     repositoryIds: [policy.repositoryId],
-    permissions: {
-      contents: 'read',
-      pull_requests: 'read',
-      issues: 'write',
-      actions: 'read',
-      checks: 'read',
-    },
+    permissions: reviewPermissions,
   })
-  return new Octokit({ auth: token, log: silent, request: { timeout: 15000, redirect: 'error' } })
+  return githubClient(token)
 }
 
 export function githubRepository(policy: Policy, api: Octokit) {

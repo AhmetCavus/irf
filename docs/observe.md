@@ -2,6 +2,12 @@
 
 This is a manual pilot for one operator, one selected repository and one worker. Start with a disposable repository. Keep existing protections unchanged. IRF creates no checks and has no approval, merge, dispatch or code execution path.
 
+## Choose a setup method
+
+- **Managed** uses the [private GitHub connection page](github-onboarding.md). IRF discovers IDs, stores the settings and starts reviews after confirmation.
+- **Setup** checks hosting with GitHub disabled.
+- **Observe** reads the trusted policy and key files described below. This remains the default if no mode is set.
+
 ## Development
 
 Use Node.js 24 with native TypeScript support. From the repository root, `npm ci --ignore-scripts`, `npm run check` and `npm test` exercise the public core and the public parts of the adapters. Run `node verification/local.integration.ts` for the CPU endpoint protocol test against a temporary loopback stub.
@@ -33,15 +39,15 @@ To check hosting before registering the GitHub App, copy `.env.example` to a pri
 
 Setup mode starts Yappio and initializes MongoDB. The internal health response identifies the app as **Intelligent Review Focus (setup)**. Docker skips both GitHub mounts, the review worker stays off and `POST /webhook` returns 503.
 
-When ready, complete [trusted configuration](#trusted-configuration), set `IRF_MODE=observe`, rerun the local check and recreate the container. Observe is the default when the mode is omitted. Missing GitHub files never trigger an automatic switch to setup.
+When ready, [switch to managed mode](github-onboarding.md) or complete [trusted configuration](#trusted-configuration), set `IRF_MODE=observe`, rerun the local check and recreate the container. Observe is the default when the mode is omitted. Missing GitHub files never trigger an automatic switch to setup.
 
 ### Build and start
 
 Run `npm run check:yoster` on the Docker host from the project root after installing the public dependencies. It checks the local settings and files for the selected mode without printing secrets. A successful check does not verify database access, container permissions or the GitHub installation.
 
 1. Make the project directory and its root `.env` available to Yoster. The [manifest](../yappai.host.yaml) declares one service, `irf`, on the existing `dev-proxy` network. Set `DB_URI_DOCKER` to the shared MongoDB URI with credentials scoped to `irf_observe`. The sample URI without credentials is for the isolated pilot below.
-2. Build from a trusted checkout. Both Docker modes use BuildKit to mount an npm configuration during dependency installation. The [default registry file](../docker/registry.npmrc.example) points to Verdaccio on the Docker host. If authentication is required, set `IRF_NPMRC_FILE` to a private npmrc readable by the Compose client, including Yoster for managed builds. Relative paths start in `docker/`. Keep the resulting image private while Yappio redistribution terms are pending.
-3. In Yoster, select **Intelligent Review Focus** and start it with a build. Yoster checks `http://irf:4000/yappio/health` internally. The hosted stack publishes no host port. To run the same stack from the project root, use
+2. Build from a trusted checkout. All Docker modes use BuildKit to mount an npm configuration during dependency installation. The [default registry file](../docker/registry.npmrc.example) points to Verdaccio on the Docker host. If authentication is required, set `IRF_NPMRC_FILE` to a private npmrc readable by the Compose client, including Yoster for managed builds. Relative paths start in `docker/`. Keep the resulting image private while Yappio redistribution terms are pending.
+3. In Yoster, select **Intelligent Review Focus** and start it with a build. Yoster checks `http://irf:4000/yappio/health` internally. Managed mode binds host loopback port 8101. The other hosted modes publish no host port. To run the same stack from the project root, use
 
    ```sh
    docker compose --env-file .env -f docker/docker-compose.yml up -d --build --wait
@@ -61,7 +67,7 @@ Yoster reports the same error for a build failure and a failed container creatio
 
 ## Standalone Docker pilot
 
-Use the same trusted configuration and build prerequisites. Keep the sample `DB_URI_DOCKER`, set `"local": null` for a first run and start the [standalone override](../docker/docker-compose.standalone.yml) on a separate host or after stopping the hosted stack.
+Use the same build prerequisites. For managed mode, follow [GitHub onboarding](github-onboarding.md) and skip the file policy and key. For file-based Observe, keep the sample `DB_URI_DOCKER`, set `"local": null` for a first run and start the [standalone override](../docker/docker-compose.standalone.yml) on a separate host or after stopping the hosted stack.
 
 ```sh
 docker compose --env-file .env -f docker/docker-compose.yml \
