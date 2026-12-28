@@ -7,6 +7,36 @@ import test from 'node:test'
 import { parseEnv } from 'node:util'
 import { yosterIssues } from '../verification/yoster.ts'
 
+const replicaSetUri = 'mongodb://user:pass@mongo1:27017,mongo2:27017/irf_observe?replicaSet=rs0&authSource=admin'
+
+test('Yoster accepts authenticated replica sets and SRV connections in setup mode', () => {
+  const host = { IRF_MODE: 'setup', JWT_SECRET: 'test', INITIAL_ADMIN_PASS: 'test' }
+  for (const uri of [
+    replicaSetUri,
+    'mongodb://user:p%40ss@[::1]:27017,[::2]:27017/irf_observe',
+    'mongodb+srv://user:pass@cluster.example.com/irf_observe',
+  ]) {
+    assert.deepEqual(yosterIssues({ ...host, DB_URI_DOCKER: uri }), [])
+  }
+})
+
+test('Yoster rejects invalid seed lists and credentials without printing the URI', () => {
+  const host = { IRF_MODE: 'setup', JWT_SECRET: 'test', INITIAL_ADMIN_PASS: 'test' }
+  for (const uri of [
+    'mongodb://user:canary@mongo1:27017,,mongo2:27017/irf_observe',
+    'mongodb://user:canary@mongo1:bad/irf_observe',
+    'mongodb+srv://user:canary@mongo1,mongo2/irf_observe',
+    'mongodb://user:canary@mongo1:27017,mongo2:27017/other',
+    'mongodb://mongo1:27017,mongo2:27017/irf_observe',
+    'mongodb://user:REPLACE_ME@mongo1:27017,mongo2:27017/irf_observe',
+  ]) {
+    const issues = yosterIssues({ ...host, DB_URI_DOCKER: uri })
+    assert.equal(issues.length, 1)
+    assert.match(issues[0], /DB_URI_DOCKER/)
+    assert.doesNotMatch(issues[0], /canary|mongo1|REPLACE_ME/)
+  }
+})
+
 test('only explicit setup mode skips GitHub settings and still requires host credentials', () => {
   const host = {
     JWT_SECRET: 'test',
@@ -51,6 +81,7 @@ test('Yoster checks local files and rejects standalone database configuration', 
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   writeFileSync(env.IRF_PRIVATE_KEY_FILE, privateKey.export({ type: 'pkcs8', format: 'pem' }))
   assert.deepEqual(yosterIssues(env), [])
+  assert.deepEqual(yosterIssues({ ...env, IRF_MODE: 'observe', DB_URI_DOCKER: replicaSetUri }), [])
   env.DB_URI_DOCKER = 'mongodb://mongo:27017/irf_observe'
   assert.match(yosterIssues(env).join(' '), /DB_URI_DOCKER/)
   env.DB_URI_DOCKER = 'mongodb://irf_user:REPLACE_ME@mongo:27017/irf_observe'
