@@ -59,7 +59,7 @@ async function start() {
         response.writeHead(400).end()
       },
     )
-    server.post('/irf/webhook', (...args: Parameters<ReturnType<typeof webhookController>>) => {
+    server.post('/webhook', (...args: Parameters<ReturnType<typeof webhookController>>) => {
       if (!controller) {
         args[1].writeHead(503).end()
         return

@@ -3,11 +3,11 @@
 http:
   routers:
     irf-webhook:
-      rule: "Host(`irf.example.com`) && Path(`/irf/webhook`) && Method(`POST`)"
+      rule: "Host(`irf.example.com`) && Path(`/webhook`) && Method(`POST`)"
       entryPoints: [web]
-      service: irf-api
+      service: irf
   services:
-    irf-api:
+    irf:
       loadBalancer:
         servers:
-          - url: http://irf-api:4000
+          - url: http://irf:4000

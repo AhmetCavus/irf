@@ -19,7 +19,7 @@ docker compose -p irf-observe-test -f verification/compose.yaml down -v
 
 ## Trusted configuration
 
-1. Register an operator-owned GitHub App on the disposable repository only. Subscribe to [issue comments and pull requests](https://docs.github.com/en/webhooks/webhook-events-and-payloads). Configure JSON delivery with a webhook secret. Expose only `POST /irf/webhook` over HTTPS. Preserve the original body and GitHub headers. Keep Yappio administration and MongoDB private.
+1. Register an operator-owned GitHub App on the disposable repository only. Subscribe to [issue comments and pull requests](https://docs.github.com/en/webhooks/webhook-events-and-payloads). Configure JSON delivery with a webhook secret. Expose only `POST /webhook` over HTTPS. Preserve the original body and GitHub headers. Keep Yappio administration and MongoDB private.
 2. Grant read access for metadata, contents, pull requests, [Actions](https://docs.github.com/en/rest/actions/workflow-jobs) and [checks](https://docs.github.com/en/rest/checks/runs). Grant [Issues write](https://docs.github.com/en/rest/issues/comments) for the single report. The installation token is scoped to the configured repository. Verify these permissions on the disposable installation before any pilot.
 3. Copy [the synthetic policy](../examples/observe.json) outside the checkout. Replace all identifiers. Use the bot account ID for `botId`, the App ID for `appId` and a distinct human user ID for `operatorId`. The human must have live write or admin access. A trusted operator controls the policy file. No PR contents configure the service.
 4. From the project root, run `cp -n .env.example .env` and `chmod 600 .env`. In [the root environment file](../.env.example), set independent values for `JWT_SECRET`, `INITIAL_ADMIN_PASS` and `IRF_WEBHOOK_SECRET`. Match the last value to the GitHub App webhook secret. Set `IRF_PRIVATE_KEY_FILE` and `IRF_POLICY_FILE` to existing absolute paths on the host. Docker mounts both files read-only. Allow the container user (UID 1000) to read them.
@@ -31,7 +31,7 @@ docker compose -p irf-observe-test -f verification/compose.yaml down -v
 
 To check hosting before registering the GitHub App, copy `.env.example` to a private `.env` and set `IRF_MODE=setup`. Set `DB_URI_DOCKER` for the shared database, `JWT_SECRET` and `INITIAL_ADMIN_PASS`. Use independent random secrets. Leave the GitHub files and ingress unconfigured until the App is ready.
 
-Setup mode starts Yappio and initializes MongoDB. The internal health response identifies the app as **Intelligent Review Focus (setup)**. Docker skips both GitHub mounts, the review worker stays off and `POST /irf/webhook` returns 503.
+Setup mode starts Yappio and initializes MongoDB. The internal health response identifies the app as **Intelligent Review Focus (setup)**. Docker skips both GitHub mounts, the review worker stays off and `POST /webhook` returns 503.
 
 When ready, complete [trusted configuration](#trusted-configuration), set `IRF_MODE=observe`, rerun the local check and recreate the container. Observe is the default when the mode is omitted. Missing GitHub files never trigger an automatic switch to setup.
 
@@ -39,15 +39,21 @@ When ready, complete [trusted configuration](#trusted-configuration), set `IRF_M
 
 Run `npm run check:yoster` on the Docker host from the project root after installing the public dependencies. It checks the local settings and files for the selected mode without printing secrets. A successful check does not verify database access, container permissions or the GitHub installation.
 
-1. Make the project directory and its root `.env` available to Yoster. The [manifest](../yappai.host.yaml) declares one service, `irf-api`, on the existing `dev-proxy` network. Set `DB_URI_DOCKER` to the shared MongoDB URI with credentials scoped to `irf_observe`. The sample URI without credentials is for the isolated pilot below.
+1. Make the project directory and its root `.env` available to Yoster. The [manifest](../yappai.host.yaml) declares one service, `irf`, on the existing `dev-proxy` network. Set `DB_URI_DOCKER` to the shared MongoDB URI with credentials scoped to `irf_observe`. The sample URI without credentials is for the isolated pilot below.
 2. Build from a trusted checkout. Both Docker modes use BuildKit to mount an npm configuration during dependency installation. The [default registry file](../docker/registry.npmrc.example) points to Verdaccio on the Docker host. If authentication is required, set `IRF_NPMRC_FILE` to a private npmrc readable by the Compose client, including Yoster for managed builds. Relative paths start in `docker/`. Keep the resulting image private while Yappio redistribution terms are pending.
-3. In Yoster, select **Intelligent Review Focus** and start it with a build. Yoster checks `http://irf-api:4000/yappio/health` internally. The hosted stack publishes no host port. To run the same stack from the project root, use
+3. In Yoster, select **Intelligent Review Focus** and start it with a build. Yoster checks `http://irf:4000/yappio/health` internally. The hosted stack publishes no host port. To run the same stack from the project root, use
 
    ```sh
    docker compose --env-file .env -f docker/docker-compose.yml up -d --build --wait
    ```
 
-4. In Observe mode, set the hostname in a copy of the [Traefik template](../docker/traefik.yml) and install that copy in the shared dynamic configuration directory behind the HTTPS ingress. The route allows only `POST /irf/webhook`. Set the corresponding HTTPS URL on the GitHub App. Keep health and management routes internal.
+4. Set the hostname in a copy of the [Traefik template](../docker/traefik.yml) and install it in the shared dynamic configuration directory behind the HTTPS ingress. Forward only `POST /webhook` with the path unchanged. Use the same path on the GitHub App, for example `https://irf.example.com/webhook`. Keep health and management routes internal.
+
+Run the internal webhook check from the project root after startup. Setup returns 503. Observe rejects an invalid signature with 401 and accepts a locally signed ping with 204. This checks the server route. Confirm the shared secret separately with a real GitHub delivery in Observe mode.
+
+```sh
+docker exec -i irf node --input-type=module-typescript < verification/webhook.integration.ts
+```
 
 Run one instance. Recreate the container after environment changes or replacement of a mounted file. From the CLI, add `--force-recreate` to the startup command.
 

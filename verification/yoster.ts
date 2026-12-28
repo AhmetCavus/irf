@@ -2,6 +2,7 @@ import { createPrivateKey } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { parseEnv } from 'node:util'
+import { ConnectionString } from 'mongodb-connection-string-url'
 import { parsePolicy } from '../core/policy.ts'
 
 // Inspect the app's own file. The host shell may define unrelated Yappio secrets.
@@ -11,9 +12,10 @@ export function yosterIssues(env: NodeJS.ProcessEnv) {
     if (!env[name]?.trim()) issues.push(`Set ${name} in the IRF .env file.`)
   }
   try {
-    const uri = new URL(env.DB_URI_DOCKER ?? '')
+    const uri = new ConnectionString(env.DB_URI_DOCKER ?? '')
+    // The MongoDB parser splits the seed list but leaves individual ports unchecked.
     if (
-      !['mongodb:', 'mongodb+srv:'].includes(uri.protocol) ||
+      uri.hosts.some((host) => !host || !URL.canParse(`mongodb://${host}`)) ||
       !uri.username ||
       !uri.password ||
       uri.password === 'REPLACE_ME' ||
