@@ -4,7 +4,7 @@ import { Yappio } from 'yappio'
 import { parsePolicy } from '../core/policy.ts'
 import { webhookController } from './controllers/webhook.ts'
 import { githubRepository, installation } from './repositories/github.ts'
-import { mongoJobs } from './repositories/jobs.ts'
+import { jobRepository } from './repositories/jobs.ts'
 import { generate } from './services/local.ts'
 import { work } from './services/review.ts'
 import { webhook } from './services/webhook.ts'
@@ -61,7 +61,7 @@ async function start() {
     })
   })
   await app.start()
-  const jobs = await mongoJobs(initial)
+  const jobs = jobRepository(initial)
   let cached: Awaited<ReturnType<typeof installation>> | undefined
   let expires = 0
   async function github() {

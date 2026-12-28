@@ -17,11 +17,18 @@ Object.assign(process.env, {
   MODELDIR: 'models',
 })
 const { Yappio } = await import('yappio')
-const { mongoJobs } = await import('./repositories/jobs.ts')
+const { jobRepository } = await import('./repositories/jobs.ts')
 const app = new Yappio()
 await app.start()
+const { default: reviews } = await import('./models/review.model.ts')
+const { default: records } = await import('./models/history.model.ts')
+for (const collection of [reviews, records]) {
+  const indexes = await collection.model.collection.indexes()
+  assert.ok(indexes.some((i) => i.key.key === 1 && i.unique), collection.name)
+  assert.ok(indexes.some((i) => i.key.expires === 1 && i.expireAfterSeconds === 0), collection.name)
+}
 const policy = parsePolicy(example)
-const jobs = await mongoJobs(policy)
+const jobs = jobRepository(policy)
 const key = jobKey(policy, 42)
 const job: Job = {
   key,
@@ -37,11 +44,16 @@ const job: Job = {
 const inserted = await Promise.all([jobs.save(null, job), jobs.save(null, job)])
 assert.equal(inserted.filter(Boolean).length, 1)
 assert.equal(await jobs.next(1), key)
+assert.equal(await jobRepository({ ...policy, repositoryId: policy.repositoryId + 1 }).next(1), undefined)
+const stored = await reviews.findOne({ key })
+assert.equal(stored?.expires.getTime(), job.requestedAt + policy.retentionDays * 86400000)
 const claimed = await Promise.all([claim(jobs, key), claim(jobs, key)])
 assert.equal(claimed.filter(Boolean).length, 1)
 assert.equal(await jobs.next(Date.now()), undefined)
-assert.equal((await claim(await mongoJobs(policy), key, Date.now() + 310000))?.attempt, 2)
-const { default: records } = await import('./models/history.model.ts')
+const restarted = jobRepository(policy)
+const afterExpiry = Date.now() + 310000
+assert.equal(await restarted.next(afterExpiry), key)
+assert.equal((await claim(restarted, key, afterExpiry))?.attempt, 2)
 const { history } = await import('./services/history.ts')
 const { compose } = await import('../core/report.ts')
 const { resolve } = await import('../core/specification.ts')
@@ -64,9 +76,10 @@ const review = {
 }
 const facts = history(job, review, compose(review), policy, 123, job.requestedAt)
 await jobs.record(facts)
-await jobs.record(facts)
+await jobs.record({ ...facts, created: facts.created + 1000, commentId: 456 })
 const rows = await records.model.find().lean()
 assert.equal(rows.length, 1)
+assert.equal(rows[0].facts.commentId, facts.commentId)
 assert.doesNotMatch(JSON.stringify(rows), /PRIVATE-CANARY|private-path/)
 const assessment = {
   repository: policy.repositoryId,
@@ -78,6 +91,5 @@ const assessment = {
 }
 assert.deepEqual(compareFocus(assessment, rows[0].facts).bypassOnly, [1])
 assert.equal(rows[0].expires.getTime(), facts.created + policy.retentionDays * 86400000)
-assert.ok((await records.model.collection.indexes()).some((i) => i.expireAfterSeconds === 0))
-console.log('MongoDB replay, lease exclusion, recovery, history, canary and TTL index passed')
+console.log('Yappio startup indexes, job isolation, leases, replay, history and retention passed')
 process.exit(0)

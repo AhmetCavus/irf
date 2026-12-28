@@ -42,8 +42,12 @@ export interface Jobs {
   save(previous: Job | null, next: Job): Promise<boolean>
 }
 
+export function jobKeyPrefix(policy: Policy) {
+  return `${policy.installationId}:${policy.repositoryId}:`
+}
+
 export function jobKey(policy: Policy, pr: number) {
-  return `${policy.installationId}:${policy.repositoryId}:${pr}`
+  return `${jobKeyPrefix(policy)}${pr}`
 }
 
 export async function transition(

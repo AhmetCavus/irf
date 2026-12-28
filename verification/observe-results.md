@@ -48,3 +48,11 @@ Partial delivery for tasks 1.1, 1.2, 3.1 and 3.4 of `observe-proposal-bound-revi
 Yoster's manifest discovery recognized IRF, its internal health URL and the shared MongoDB reference. Both Compose configurations resolved. An isolated Docker build and startup with MongoDB 7 and synthetic configuration returned healthy status for IRF. The webhook returned 401 for a bad signature and 204 for a signed ping. The local adapter reached a stub using the private Docker alias `ollama`. Both TypeScript checks, 28 tests and the loopback integration passed.
 
 The test did not use live GitHub, shared MongoDB, the real model or public ingress. Tasks 4.2 through 4.4 remain open.
+
+## 28 December follow-up · Yappio 2.4.0
+
+Partial delivery for tasks 1.2, 1.3, 3.4 and 4.1 of `observe-proposal-bound-reviews`. Yappio now creates the unique key and expiration indexes declared on the review and history collections during startup. The retention policy and stored record format are unchanged.
+
+Both TypeScript checks, all 28 fixture tests, strict OpenSpec validation and the loopback integration passed. On disposable MongoDB 7, both collections had their indexes before the job repository was constructed. Concurrent inserts and claims each had one winner. The worker skipped an active lease, recovered it after expiry and ignored another repository's jobs. Replaying a history entry preserved the original facts and expiration.
+
+A separate upgrade check seeded the previous indexes and synthetic records. Startup reused the indexes, the worker claimed the existing job and the history remained readable. These checks verified the expiration timestamps and TTL configuration. They did not measure deletion timing or access a live pilot database.
