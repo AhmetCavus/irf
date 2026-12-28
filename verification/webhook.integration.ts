@@ -21,7 +21,11 @@ async function ping(signature: string) {
 
 assert.equal((await fetch(url)).status, 404)
 const invalid = 'sha256=' + '0'.repeat(64)
-if (process.env.IRF_MODE === 'setup') {
+if (process.env.IRF_MODE === 'managed') {
+  const status = await ping(invalid)
+  assert.ok(status === 401 || status === 503)
+  console.log(status === 401 ? 'Managed webhook rejected an invalid signature.' : 'Managed reviews are off.')
+} else if (process.env.IRF_MODE === 'setup') {
   assert.equal(await ping(invalid), 503)
 } else {
   assert.equal(await ping(invalid), 401)

@@ -14,6 +14,7 @@ COPY --from=dependencies /app/server/node_modules ./server/node_modules
 COPY package.json ./
 COPY core ./core
 COPY server ./server
+RUN install -d -m 0700 -o node -g node /var/lib/irf
 USER node
 EXPOSE 4000
 CMD ["node", "server/index.ts"]

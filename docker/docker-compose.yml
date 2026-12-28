@@ -45,3 +45,6 @@ networks:
 secrets:
   npmrc:
     file: ${IRF_NPMRC_FILE:-./registry.npmrc.example}
+
+volumes:
+  irf-configuration:

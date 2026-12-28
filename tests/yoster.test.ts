@@ -37,14 +37,16 @@ test('Yoster rejects invalid seed lists and credentials without printing the URI
   }
 })
 
-test('only explicit setup mode skips GitHub settings and still requires host credentials', () => {
+test('setup and managed modes skip GitHub files and still require host credentials', () => {
   const host = {
     JWT_SECRET: 'test',
     INITIAL_ADMIN_PASS: 'test',
     DB_URI_DOCKER: 'mongodb://test:test@shared-mongo:27017/irf_observe?authSource=irf_observe',
   }
-  assert.deepEqual(yosterIssues({ ...host, IRF_MODE: 'setup' }), [])
-  assert.match(yosterIssues({ IRF_MODE: 'setup' }).join(' '), /JWT_SECRET.*INITIAL_ADMIN_PASS.*DB_URI_DOCKER/)
+  for (const IRF_MODE of ['setup', 'managed']) {
+    assert.deepEqual(yosterIssues({ ...host, IRF_MODE }), [])
+    assert.match(yosterIssues({ IRF_MODE }).join(' '), /JWT_SECRET.*INITIAL_ADMIN_PASS.*DB_URI_DOCKER/)
+  }
   assert.match(yosterIssues(host).join(' '), /IRF_WEBHOOK_SECRET.*IRF_POLICY_FILE.*IRF_PRIVATE_KEY_FILE/)
   assert.match(yosterIssues({ ...host, IRF_MODE: 'other' }).join(' '), /IRF_MODE/)
 })

@@ -1,0 +1,36 @@
+:root { font: 16px/1.5 system-ui, sans-serif; color: #172f32; background: #f3f6f5; accent-color: #07695c }
+* { box-sizing: border-box }
+body, h1, h2, p { margin: 0 }
+header { background: white; border-bottom: 1px solid #d6e0de }
+header div, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+header div { max-width: 1040px; margin: auto; padding: 14px 24px }
+header strong { font-size: 21px; letter-spacing: -.8px }
+header span, .label, a, .link, summary { color: #07695c }
+header small { border-left: 1px solid #d6e0de; padding-left: 14px }
+#logout, #badge { margin-left: auto }
+main { width: min(660px, 92%); margin: clamp(32px, 7vh, 72px) auto }
+.label { font: bold 12px/1.5 monospace; letter-spacing: 1.7px }
+h1 { font-size: clamp(29px, 6vw, 40px); letter-spacing: -.045em; line-height: 1.25; margin: 8px 0 }
+h2 { font-size: 20px; letter-spacing: -.025em }
+p, small { color: #53656a }
+p { margin: 8px 0 16px; overflow-wrap: anywhere }
+section { background: white; padding: clamp(18px, 4vw, 32px); margin: 20px 0; border: 1px solid #d6e0de; border-radius: 14px; box-shadow: 0 4px 12px #19483a06 }
+label, button, summary, a { font: 600 15px/1.5 system-ui, sans-serif }
+label, details { display: block; margin: 18px 0 }
+input, textarea, select, button { border-radius: 7px; padding: 11px 13px }
+input, textarea, select { font: 400 16px/1.4 system-ui, sans-serif; display: block; width: 100%; margin-top: 6px; border: 1px solid #afbfbc; background: #fbfcfc; color: inherit }
+textarea { resize: vertical }
+:focus-visible { outline: 3px solid #68c4b8; outline-offset: 3px }
+button, summary { cursor: pointer }
+button { border: 1px solid transparent; background: #07695c; color: white }
+button:hover { filter: brightness(.88) }
+button:disabled { opacity: .6; cursor: wait }
+.secondary { background: white; color: #195148; border-color: #b7ccc8 }
+.link { background: none; padding: 5px }
+details { border-top: 1px solid #d6e0de; padding-top: 16px }
+#badge, #notice { color: #604708; background: #fff3d4; border-radius: 8px; padding: 10px 14px }
+#badge { font: 600 13px system-ui; padding: 6px 12px }
+#badge.active { color: #075646; background: #d7f6eb }
+#notice { position: sticky; top: 8px; z-index: 1 }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f3f6f5; padding: 16px }
+[hidden] { display: none !important }

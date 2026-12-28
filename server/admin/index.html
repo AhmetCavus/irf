@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GitHub connection · IRF</title>
+  <link rel="stylesheet" href="/setup.css">
+  <script type="module" src="/setup.js"></script>
+</head>
+<body>
+  <header><div><strong><span>◩</span> IRF</strong> <small>Administration</small>
+    <button class="link" id="logout" hidden>Sign out</button>
+  </div></header>
+  <main>
+    <p class="label">OBSERVE / SETUP</p>
+    <h1>GitHub connection</h1>
+    <p id="intro">Connect one repository for manual, advisory reviews. You control the merge.</p>
+    <p id="notice" role="status" hidden></p>
+    <section id="login">
+      <h2>Sign in with Yappio</h2>
+      <form id="credentials">
+        <label>Administrator login<input id="loginName" autocomplete="username" value="admin" required></label>
+        <label>Password<input type="password" id="password" autocomplete="current-password" required></label>
+        <button>Sign in →</button>
+      </form>
+      <form id="second" hidden>
+        <label>Email verification code<input id="otp" autocomplete="one-time-code" inputmode="numeric" required></label>
+        <button>Verify code</button>
+      </form>
+    </section>
+    <div id="dashboard" hidden>
+      <section id="overview">
+        <div class="row"><h2 id="appName"></h2><span id="badge"></span></div>
+        <p id="summary"></p>
+        <p id="delivery"></p>
+        <div class="row">
+          <button class="secondary" id="refresh">Check status</button>
+          <button id="pause">Pause reviews</button>
+          <button class="link" id="replace">Update App key</button>
+        </div>
+      </section>
+      <section id="connect">
+        <h2>1. Connect a dedicated GitHub App</h2>
+        <p>Use a separate App for this IRF instance. Enabling reviews will replace its webhook settings.</p>
+        <label>Public webhook URL<input id="webhook" type="url" required placeholder="https://reviews.example.com/webhook"></label>
+        <p>Only this POST endpoint needs to be public. Keep this page private.</p>
+        <button id="register">Create App on GitHub ↗</button>
+        <details id="existing">
+          <summary>Use an existing App</summary>
+          <form id="import">
+            <label>App ID<input type="number" min="1" id="appId" required></label>
+            <label>Private key (.pem)<input type="file" id="key" accept=".pem" required></label>
+            <p>IRF verifies the key and keeps it on the server. You can update it while reviews are paused.</p>
+            <button>Connect existing App</button>
+          </form>
+        </details>
+      </section>
+      <section id="configure">
+        <h2>2. Choose a repository</h2>
+        <p>Install the App with <b>Only select repositories</b>, approve permissions, then refresh here.</p>
+        <div class="row"><a id="install" target="_blank" rel="noopener noreferrer">Install on GitHub ↗</a>
+          <button class="secondary" id="discover">Refresh repositories</button></div>
+        <form id="preferences">
+          <label>Repository<select required id="repository"></select></label>
+          <label>GitHub operator<input id="operator" required placeholder="GitHub login"></label>
+          <p>Only this person can request reviews. They need write or admin access.</p>
+          <details>
+            <summary>Review settings</summary>
+            <label>Protected path prefixes, one per line<textarea id="protected" placeholder="src/auth/"></textarea></label>
+            <label>Expected path prefixes, one per line<textarea id="scope" placeholder="Leave empty for the entire repository"></textarea></label>
+            <label>History retention in days<input type="number" min="1" max="365" value="30" id="days" required></label>
+            <label>Local Ollama model (optional)<input id="model" placeholder="Leave empty for deterministic review only"></label>
+            <p>Uses the internal ollama service on port 11434. CI mappings require file-based mode.</p>
+          </details>
+          <button>Verify and preview →</button>
+        </form>
+      </section>
+      <section id="preview" hidden>
+        <h2>3. Confirm manual reviews</h2>
+        <p id="target"></p>
+        <details><summary>Verified policy and IDs</summary><pre id="policy"></pre></details>
+        <p id="warning"></p>
+        <button id="enable">Set webhook and enable reviews</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
