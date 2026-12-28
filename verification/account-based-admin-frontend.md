@@ -5,7 +5,7 @@ This is the final implementation of [account-based-admin-frontend](../openspec/c
 ## Automated checks
 
 - `npm run check`, `npm run check:host`, `npm run check --prefix admin` and `npm run build --prefix admin` passed. Install the root and admin dependencies first. The host check also requires the private Yappio package.
-- `npm test` passed 55 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
+- `npm test` passed 57 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
 - `openspec validate --all --strict` passed the change and both existing specifications.
 
 ## Disposable deployment exercise
@@ -19,8 +19,14 @@ Hosted and standalone Compose configurations resolved for `setup`, `managed` and
 - Synthetic jobs and history included an unrelated installation, an unknown repository and the same PR number under both authorized repositories. Account counts, repository searches, pagination, incomplete analysis, report links and full-diff links were checked. Unexpected source fields were absent from the returned data.
 - Two simultaneous signed requests for PR 42 with distinct head revisions and a shared delivery ID went through the Yappio host, MongoDB and the single worker. Replaying both requests produced exactly two mock publications in total. The mock checked the full-diff destination and repository separation. Each stored history record matched its own revision and comment ID.
 
+## Yoster app connections and private LAN access
+
+- Yoster's app connection service recognized the optional IRF settings file on the Compose `api` service. `node server/agent.integration.ts` exercised `yappio-ai` against a synthetic agent. It checked the selected connection, structured streaming, credential handling, private destination checks, size limits, timeout, redirect rejection and incomplete output. `node verification/local.integration.ts` passed the compatibility checks.
+- A disposable browser saved an arbitrarily named connection as the account default, signed back in and verified the selection persisted. No live agent was selected. A real review against an operator-approved agent remains to be verified.
+- A separate managed deployment retained its saved GitHub account with reviews paused. Both loopback and the selected private LAN address served sign-in. A browser reached the dashboard and agent selector over the LAN address. Anonymous and wrong-origin API requests returned 403. The dedicated port rejected unrelated routes, the public setup path returned 404 and a separate Docker network namespace reached the login page. Access from the operator's dev machine remains unverified.
+
 ## Migration and remaining checks
 
 Temporary directory tests exercised enabled, paused, imported-only, malformed and unverifiable configurations. A failed hook check left the old file untouched and reviews off. A successful migration preserved the previous effective policy, wrote a mode 0600 backup and left new repositories disabled. Restoring that backup recovered the original configuration. See the [operator rollback procedure](../docs/github-onboarding.md#pause-upgrade-and-recover).
 
-No production upgrade, hosted ingress or live GitHub pilot was performed. Before rollout, verify backup recovery on the target host, real installation permissions, a signed delivery through the public webhook, and a manual request on each of two disposable repositories. Check report targets, coverage, full-diff access and pause behavior. Email OTP delivery and live local inference were outside the synthetic exercise.
+The synthetic exercise did not test a production migration or live GitHub review. Before rollout, verify backup recovery on the target host, real installation permissions, a signed delivery through the public webhook, and a manual request on each of two disposable repositories. Check report targets, coverage, full-diff access and pause behavior. Email OTP delivery and live local inference were outside the synthetic exercise.

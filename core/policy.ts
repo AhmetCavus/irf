@@ -17,7 +17,12 @@ const binding = z.strictObject({
   workflowBlob: z.string().regex(/^[a-f0-9]{40}$/),
 })
 
-// The operator can select the internal Docker service explicitly. No arbitrary URLs.
+const limits = {
+  timeoutMs: id.max(120000).default(60000),
+  contextBytes: id.max(256000).default(32000),
+}
+export const connectionName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/)
+// Only an operator-managed connection name can enter a policy. Keep older local policies readable.
 const policySchema = z
   .strictObject({
     repository: z
@@ -31,13 +36,15 @@ const policySchema = z
     operatorId: id,
     mode: z.literal('observe'),
     local: z
-      .strictObject({
-        host: z.enum(['127.0.0.1', 'ollama']).optional(),
-        port: id.max(65535),
-        model: z.string().regex(/^[\w.:-]{1,128}$/),
-        timeoutMs: id.max(120000).default(60000),
-        contextBytes: id.max(256000).default(32000),
-      })
+      .union([
+        z.strictObject({ host: z.literal('agent'), model: connectionName, ...limits }),
+        z.strictObject({
+          host: z.enum(['127.0.0.1', 'ollama']).optional(),
+          port: id.max(65535),
+          model: z.string().regex(/^[\w.:-]{1,128}$/),
+          ...limits,
+        }),
+      ])
       .nullable(),
     protectedPrefixes: z.array(z.string().min(1)),
     scopePrefixes: z.array(z.string().min(1)).default([]),

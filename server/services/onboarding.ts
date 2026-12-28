@@ -73,6 +73,7 @@ export function onboarding(
   record: RecordActivity = async () => {},
   github = githubSetup,
   now = Date.now,
+  agents: readonly string[] = [],
 ) {
   const stored = store.load()
   let legacy = stored && !('version' in stored) ? stored : undefined
@@ -91,6 +92,7 @@ export function onboarding(
     const account = config?.account
     return {
       revision,
+      agents,
       enabled: !!config?.enabled,
       running: !!(
         ready &&
@@ -377,6 +379,11 @@ export function onboarding(
     let selection
     let overrides
     let affected: string[] = []
+    function validateSelection(value: string | undefined, previous: string | undefined) {
+      if (!value || value === previous) return
+      if (!value.startsWith('agent/') || !agents.includes(value.slice(6)))
+        throw new SetupError('Select an agent connected to IRF in Yoster.')
+    }
     const resume = input.action === 'resume'
     if (input.action === 'preview') {
       const entry = next.repositories.find((r) => r.id === input.repositoryId)
@@ -384,11 +391,13 @@ export function onboarding(
         throw new SetupError('Refresh and choose an available repository.')
       repositoryId = entry.id
       entry.enabled = true
+      validateSelection(input.overrides.model, entry.overrides.model)
       entry.overrides = input.overrides
       overrides = entry.overrides
       selection = { policy: await verifyRepository(github, saved, next, entry), operator: account.operator }
       affected = [entry.name]
     } else if (input.action === 'defaults') {
+      validateSelection(input.settings.model, account.defaults.model)
       next.defaults = input.settings
       affected = next.repositories
         .filter(

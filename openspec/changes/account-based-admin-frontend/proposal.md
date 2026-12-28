@@ -25,3 +25,7 @@ One operator needs to follow the status and recent activity of every repository 
 ## Impact
 
 Changes the private admin interface, managed configuration format, GitHub discovery, webhook routing, worker scheduling and Yappio persistence for sanitized activity and review history. The restriction on combining source contexts remains in force. No multi-tenancy, cross-repository analysis, autonomous review requests, new public management routes, cloud inference or merge authority.
+
+## Rationale
+
+Operators already manage app connections through Yoster. Tasks 1.4 and 3.3 use those named connections for optional inference so individual model URLs and keys stay outside IRF settings. Tasks 3.2 and 4.2 include optional access from a trusted development LAN because a loopback shortcut resolves on the browser's own machine. Administration stays private, requires authentication and defaults to loopback. Only the webhook has public ingress.

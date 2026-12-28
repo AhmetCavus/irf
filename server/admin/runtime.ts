@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { githubRepository, installation } from '../repositories/github.ts'
 import { jobRepository } from '../repositories/jobs.ts'
-import { generate } from '../services/local.ts'
+import { generate } from '../repositories/inference.ts'
 import { work } from '../services/review.ts'
 import { receive } from '../services/webhook.ts'
 import { managedWebhook, guard, scheduler } from '../services/managed.ts'

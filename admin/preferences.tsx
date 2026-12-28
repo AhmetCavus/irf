@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  MenuItem,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -16,7 +17,11 @@ const titles = {
   protectedPrefixes: 'Protected paths',
   scopePrefixes: 'Expected scope',
   retentionDays: 'Retention in days',
-  model: 'Local Ollama model',
+  model: 'Yoster agent',
+}
+function agentLabel(value: string) {
+  if (!value) return 'Disabled'
+  return value.startsWith('agent/') ? value.slice(6) : 'Legacy model · ' + value
 }
 const fields = Object.keys(titles) as (keyof Preferences)[]
 type EditorProps = Props & { repository?: Repository; done?: () => void }
@@ -50,12 +55,14 @@ export function Confirmation({
               <div className="pair" key={field}>
                 <dt>{titles[field]}</dt>
                 <dd>
-                  {(Array.isArray(settings[field])
-                    ? settings[field]
-                        .map((s) => s.trim())
-                        .filter(Boolean)
-                        .join(', ')
-                    : String(settings[field]).trim()) || (field === 'model' ? 'Disabled' : 'None')}{' '}
+                  {field === 'model'
+                    ? agentLabel(settings.model)
+                    : (Array.isArray(settings[field])
+                        ? settings[field]
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                            .join(', ')
+                        : String(settings[field]).trim()) || 'None'}{' '}
                   <Badge>{overrides && field in overrides ? 'Override' : 'Account'}</Badge>
                 </dd>
               </div>
@@ -64,7 +71,8 @@ export function Confirmation({
         )}
         {settings?.model && (
           <Alert severity="warning">
-            Local inference will use {settings.model} for repositories that use this setting.
+            Selected repositories will send review context and changed lines to {agentLabel(settings.model)}.
+            Use only a trusted local connection.
           </Alert>
         )}
         {preview.configureHook && (
@@ -135,32 +143,55 @@ export function PreferencesEditor(props: EditorProps) {
                 label={'Inherit ' + titles[field].toLowerCase()}
               />
             )}
-            <TextField
-              label={titles[field]}
-              multiline={list}
-              minRows={list ? 2 : undefined}
-              type={field === 'retentionDays' ? 'number' : 'text'}
-              disabled={inherited}
-              value={list ? value.join('\n') : value}
-              slotProps={{ htmlInput: field === 'retentionDays' ? { min: 1, max: 365 } : {} }}
-              helperText={
-                list
-                  ? 'One path prefix per line'
-                  : field === 'model'
-                    ? 'Leave blank to disable local inference.'
-                    : '1–365 days for new records'
-              }
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  [field]: list
-                    ? e.target.value.split('\n')
-                    : field === 'retentionDays'
-                      ? Number(e.target.value)
-                      : e.target.value,
-                })
-              }
-            />
+            {field === 'model' ? (
+              <TextField
+                select
+                label={titles.model}
+                disabled={inherited}
+                value={settings.model}
+                slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
+                helperText={
+                  status.agents.length
+                    ? 'Choose a connected agent or disable inference.'
+                    : 'In Yoster, open IRF → Agents → Connect to agent. Then refresh IRF.'
+                }
+                onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+              >
+                <MenuItem value="">Disabled</MenuItem>
+                {settings.model && !status.agents.some((name) => 'agent/' + name === settings.model) && (
+                  <MenuItem disabled value={settings.model}>
+                    {agentLabel(settings.model)}
+                    {settings.model.startsWith('agent/') ? ' · Disconnected' : ''}
+                  </MenuItem>
+                )}
+                {status.agents.map((name) => (
+                  <MenuItem key={name} value={'agent/' + name}>
+                    {name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            ) : (
+              <TextField
+                label={titles[field]}
+                multiline={list}
+                minRows={list ? 2 : undefined}
+                type={field === 'retentionDays' ? 'number' : 'text'}
+                disabled={inherited}
+                value={list ? value.join('\n') : value}
+                slotProps={{ htmlInput: field === 'retentionDays' ? { min: 1, max: 365 } : {} }}
+                helperText={list ? 'One path prefix per line' : '1–365 days for new records'}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    [field]: list
+                      ? e.target.value.split('\n')
+                      : field === 'retentionDays'
+                        ? Number(e.target.value)
+                        : e.target.value,
+                  })
+                }
+              />
+            )}
           </div>
         )
       })}

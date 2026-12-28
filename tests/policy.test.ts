@@ -5,7 +5,9 @@ import { parsePolicy } from '../core/policy.ts'
 import { isPrivateRuntimeAddress } from '../server/services/local.ts'
 
 test('Observe defaults to loopback and rejects arbitrary inference routes', () => {
-  assert.equal(parsePolicy(example).local?.port, 11434)
+  const local = parsePolicy(example).local
+  assert.ok(local && local.host !== 'agent')
+  assert.equal(local.port, 11434)
   assert.equal(parsePolicy(example).local?.host, undefined)
   assert.equal(parsePolicy({ ...example, local: null }).local, null)
   for (const change of [

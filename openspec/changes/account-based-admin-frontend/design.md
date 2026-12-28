@@ -16,6 +16,8 @@ Use the verified App identity to enumerate installation targets. When several ex
 
 Version the managed configuration. Store one account configuration, explicit defaults and repository entries keyed by stable numeric ID. Separate inherited fields from explicit empty lists and disabled local inference. Account credentials, identity, Observe mode and inference host cannot be overridden. Merge allowed fields and validate each effective policy using the existing parser. Show changed repositories and require a fresh confirmation bound to the configuration version. Update the webhook once per connection.
 
+Managed inference uses the host's optional Yoster app connection file and `yappio-ai`. Only the administrator sees the available connection names. A policy pins a selected name, with no fixed alias. The adapter checks the private destination and requests stateless structured output. An unavailable agent leaves analysis incomplete. Previously confirmed direct-model settings stay readable. Replacing them requires a preview and confirmation.
+
 ### Reconciliation and review safety
 
 Use complete inventory snapshots. Refresh on connection, on demand and following authenticated installation changes. Coalesce invalidations and retry transient failures with bounded backoff. Preserve last known results with a stale indicator. Explicit revocation immediately suspends affected work. Require live authorization before processing and publishing. Treat account suspension as account-wide. Never reassign settings by name after a transfer or deletion.
@@ -24,7 +26,7 @@ Validate the raw signature once before dispatch. Resolve the installation and re
 
 ### Private UI and data
 
-Build the React and MUI frontend as static assets served by the Yappio host. Reuse its administrator access checks, origin protection, existing manifest callback, sign-in and import flow. Keep the setup URL as a compatible entry point. Bundle assets locally and preserve Docker and standalone startup. Only POST /webhook is public.
+Build the React and MUI frontend as static assets served by the Yappio host. Reuse its administrator access checks, origin protection, existing manifest callback, sign-in and import flow. Keep the setup URL as a compatible entry point. Bundle assets locally and preserve Docker and standalone startup. Only POST /webhook is public. The managed admin port serves the sign-in flow, callback, workspace and authenticated operations. Bind it to loopback and optionally an operator-selected private IPv4 address. Match each request to its configured host and require same-origin writes.
 
 - Dashboard shows connection health, counts, pending work, recent failures and timestamps. Display unavailable and stale states separately.
 - Connection shows the installation target, permissions, webhook destination, last accepted signed delivery and sync status. Provide refresh, revalidation and account pause.

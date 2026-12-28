@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Yappio } from 'yappio'
 import { parsePolicy, type Policy } from '../core/policy.ts'
-import { adminOrigin, setupController } from './admin/routes.ts'
+import { adminOrigins } from './services/admin-access.ts'
+import { listenForAdmins, setupController } from './admin/routes.ts'
 import { managedSession } from './admin/runtime.ts'
 import { recordActivity } from './repositories/administration.ts'
 import { setupStore } from './repositories/setup-store.ts'
@@ -10,7 +11,7 @@ import { onboarding } from './services/onboarding.ts'
 import { webhookController } from './controllers/webhook.ts'
 import { githubRepository, installation } from './repositories/github.ts'
 import { jobRepository } from './repositories/jobs.ts'
-import { generate } from './services/local.ts'
+import { generate, connectedAgents } from './repositories/inference.ts'
 import { work } from './services/review.ts'
 import { webhook } from './services/webhook.ts'
 
@@ -93,17 +94,31 @@ async function start() {
     },
   })
   const setup =
-    mode === 'managed' ? onboarding(setupStore(required('IRF_CONFIGURATION_DIR')), recordActivity) : undefined
+    mode === 'managed'
+      ? onboarding(
+          setupStore(required('IRF_CONFIGURATION_DIR')),
+          recordActivity,
+          undefined,
+          undefined,
+          connectedAgents(),
+        )
+      : undefined
   const managed = setup && managedSession(setup, recordActivity)
   let controller = managed && webhookController(managed.hook)
+  const origins =
+    setup &&
+    adminOrigins(process.env.IRF_ADMIN_ORIGIN || 'http://127.0.0.1:8101', process.env.IRF_ADMIN_LAN_IP)
+  let listen: (() => Promise<void>) | undefined
   app.use((server) => {
     server.use(
       (_error: unknown, _request: unknown, response: import('node:http').ServerResponse, _next: unknown) => {
         response.writeHead(400).end()
       },
     )
-    if (setup)
-      setupController(server, setup, adminOrigin(process.env.IRF_ADMIN_ORIGIN || 'http://127.0.0.1:8101'))
+    if (setup && origins) {
+      setupController(server, setup, origins)
+      if (process.env.IRF_ADMIN_LISTENER === 'true') listen = () => listenForAdmins(server, origins)
+    }
     server.post('/webhook', (...args: Parameters<ReturnType<typeof webhookController>>) => {
       if (!controller) {
         args[1].writeHead(503).end()
@@ -113,6 +128,7 @@ async function start() {
     })
   })
   await app.start()
+  await listen?.()
   if (review)
     controller = reviewSession(review.initial, review.privateKey, review.secret, review.policy).controller
   else if (managed) await managed.start()

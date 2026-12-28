@@ -6,7 +6,7 @@ Use this flow for one dedicated GitHub App, one installation account and one hum
 
 1. Set `IRF_MODE=managed` in the private root `.env`. Keep your existing MongoDB connection, JWT secret and Yappio admin settings. On a new deployment, start from `.env.example` and replace the empty host secrets. Managed mode needs no GitHub files or environment secrets.
 2. Follow the [Yoster build instructions](observe.md#build-and-start) or [standalone Compose instructions](observe.md#standalone-docker-pilot). Recreate the container once when changing modes. Keep the public HTTPS route limited to `POST /webhook`.
-3. In Yoster, choose **Open** on the **Intelligent Review Focus** card, or visit [the private workspace](http://127.0.0.1:8101/setup). The shortcut uses the browser's loopback address. From another machine, start this SSH tunnel first and keep it open.
+3. In Yoster, choose **Open** on the **Intelligent Review Focus** card, or visit [the private workspace](http://127.0.0.1:8101/setup). The shortcut uses the browser's loopback address. For remote access, use the optional private LAN binding below or keep this SSH tunnel open.
 
    ```sh
    ssh -N -L 8101:127.0.0.1:8101 user@your-docker-host
@@ -14,7 +14,9 @@ Use this flow for one dedicated GitHub App, one installation account and one hum
 
 4. Sign in with an IRF Yappio administrator account. On a fresh database the default login is `admin` and the initial password comes from `INITIAL_ADMIN_PASS`. Changing the environment does not reset an existing password.
 
-Docker publishes the API on host loopback for private access. Never forward the entire port to public ingress. An existing private HTTPS proxy can set `IRF_ADMIN_ORIGIN` to its exact origin, preserve Host, and forward the setup assets, authentication and callback routes. Exclude query strings from proxy logs. For direct Node startup, build the local UI with `npm ci --prefix admin` and `npm run build --prefix admin`. Docker does this during the build. For direct startup, set `IRF_CONFIGURATION_DIR` to an existing absolute directory outside the checkout with mode 0700 owned by the runtime user. Match the admin origin to your private port.
+By default, Docker publishes the managed workspace on host loopback. To allow other devices on a trusted LAN, set `IRF_ADMIN_LAN_IP` in the host's private `.env` to its wired private IPv4 address. Recreate the API container and open `http://<host-lan-ip>:8101/setup` from the other device. The Yoster shortcut remains local to the browser. The workspace requires sign-in. Traffic on this HTTP port is unencrypted, including credentials, tokens and uploaded keys. Use the SSH tunnel or private HTTPS for sensitive operations. Clear the variable and recreate the container to return to loopback only. Never forward port 8101 to public ingress.
+
+An existing private HTTPS proxy can set `IRF_ADMIN_ORIGIN` to its exact origin, preserve Host, and forward the setup assets, authentication and callback routes. Exclude query strings from proxy logs. For direct Node startup, build the local UI with `npm ci --prefix admin` and `npm run build --prefix admin`. Docker does this during the build. For direct startup, set `IRF_CONFIGURATION_DIR` to an existing absolute directory outside the checkout with mode 0700 owned by the runtime user. Match the admin origin to your private port.
 
 ## Connect and verify
 
@@ -38,9 +40,17 @@ Docker publishes the API on host loopback for private access. Never forward the 
 | Activity | Filter delivery, review, configuration and connection outcomes by category and repository. |
 | Settings | Preview which repositories will change when updating defaults. Confirm within five minutes. |
 
-Set protected paths and expected scope as one prefix per line. Retention is 1–365 days, initially 30. A blank model disables inference. Set a model only if the trusted local Ollama service is available. Clearing **Inherit** and entering an empty value explicitly disables that model or path list. Selecting **Inherit** again removes the override. Retained history expires on its original schedule.
+Set protected paths and expected scope as one prefix per line. Retention is 1–365 days, initially 30. Clear **Inherit** to override a setting, including an empty path list or disabled inference. Selecting **Inherit** again removes the override. Retained history expires on its original schedule.
 
 The workspace checks local status every 30 seconds while visible. Use **Refresh access** for a fresh GitHub check. Signed installation changes also trigger discovery. A failed refresh leaves the previous complete list and timestamp visible. Retry after resolving the warning. New repositories start disabled. Removal, transfer, rename or archival stops the affected repository. Restore access, refresh and explicitly enable again. A suspended installation pauses the entire account.
+
+## Connect an agent
+
+1. In Yoster, open **Intelligent Review Focus → Agents → Connect to agent**. Choose a trusted local agent and any connection name. Ensure it supports stateless structured streaming and uses only approved local models and fallbacks with prompt logging off.
+2. Yoster writes the connection settings to its private app configuration and recreates the API. Sign back in to IRF and choose the connection under **Settings → Yoster agent**. Preview the affected repositories and confirm. You can also choose a different connection or **Disabled** per repository.
+3. Check a manual review on a disposable PR. A selected connection receives the proposal context and bounded changed lines. IRF uses a stateless stream without tools or shared conversation history. A disconnected or unavailable agent leaves analysis incomplete. IRF keeps deterministic checks and full-diff links available.
+
+The connection name is the only setting the administrator needs in IRF. Keys and endpoint addresses stay on the server. Existing direct-model policies remain usable until you switch. Without Yoster, leave inference disabled or supply the same `APP_AGENTS` configuration privately.
 
 ## Pause, upgrade and recover
 

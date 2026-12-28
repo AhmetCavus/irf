@@ -71,7 +71,7 @@ function fixture(t: TestContext) {
     },
   }
   let now = 0
-  const restart = () => onboarding(store, undefined, github, () => now)
+  const restart = () => onboarding(store, undefined, github, () => now, ['team-a', 'other'])
   const service = restart()
   const run = async (data: unknown, admin = 'one') => {
     const result = await service.run(data, admin, origin)
@@ -268,9 +268,12 @@ test('repository and model settings are verified before activation', async (t) =
   await assert.rejects(run({ ...request, repositoryId: 99 }), /available/)
   await assert.rejects(run({ ...request, overrides: { retentionDays: 366 } }), /policy/)
   await assert.rejects(run({ ...request, overrides: { model: 'https://external.example' } }), /policy/)
-  const preview = await run({ ...request, overrides: { model: 'local-review' } })
+  await assert.rejects(run({ ...request, overrides: { model: 'local-review' } }), /connected/)
+  await assert.rejects(run({ ...request, overrides: { model: 'agent/missing' } }), /connected/)
+  const preview = await run({ ...request, overrides: { model: 'agent/team-a' } })
   assert.ok('selection' in preview && preview.selection)
-  assert.equal(preview.selection.policy.local?.host, 'ollama')
+  assert.equal(preview.selection.policy.local?.host, 'agent')
+  assert.equal(preview.selection.policy.local?.model, 'team-a')
   assert.deepEqual(calls, [])
 })
 
@@ -428,15 +431,15 @@ test('preview distinguishes an explicit empty model from inherited inference and
   await run(connect)
   const next = await run({
     action: 'defaults',
-    settings: { ...service.configuration()!.account!.defaults, model: 'local-model' },
+    settings: { ...service.configuration()!.account!.defaults, model: 'agent/other' },
   })
   assert.ok('confirmation' in next)
   await run({ action: 'enable', confirmation: next.confirmation })
   for (const overrides of [{ model: '' }, {}]) {
     const result = await run({ ...request, overrides })
     assert.ok('selection' in result && result.selection)
-    assert.equal(result.settings?.model, overrides.model ?? 'local-model')
-    assert.equal(result.selection.policy.local?.model ?? '', result.settings.model)
+    assert.equal(result.settings?.model, overrides.model ?? 'agent/other')
+    assert.equal(result.selection.policy.local?.model ?? '', result.settings.model.replace('agent/', ''))
   }
   await assert.rejects(run({ ...request, overrides: { operatorId: 1 } }), /policy/)
 })

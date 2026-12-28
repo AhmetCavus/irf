@@ -14,7 +14,10 @@ services:
     init: true
     restart: unless-stopped
     # Read credentials from IRF's own file, even when Yoster has the same variable names.
-    env_file: [../.env]
+    env_file:
+      - ../.env
+      - path: ../../.app-agents/irf/.env
+        required: false
     environment:
       NODE_ENV: production
       PORT: "4000"

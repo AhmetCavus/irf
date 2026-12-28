@@ -20,7 +20,7 @@ export async function migrate(old: Legacy, github: typeof githubSetup): Promise<
     updated: null,
     overrides: {
       retentionDays: policy.retentionDays,
-      model: policy.local?.model ?? '',
+      model: policy.local?.host === 'agent' ? 'agent/' + policy.local.model : (policy.local?.model ?? ''),
       scopePrefixes: policy.scopePrefixes,
       protectedPrefixes: policy.protectedPrefixes,
     },

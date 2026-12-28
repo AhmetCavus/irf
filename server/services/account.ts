@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { parsePolicy, type Policy } from '../../core/policy.ts'
+import { connectionName, parsePolicy, type Policy } from '../../core/policy.ts'
 import { targetSchema, SetupError, type Target } from '../repositories/github-app.ts'
 
 const id = z.int().positive()
@@ -11,7 +11,11 @@ export const preferences = z.strictObject({
   model: z
     .string()
     .trim()
-    .regex(/^[\w.:-]{0,128}$/),
+    .refine(
+      (value) =>
+        /^[\w.:-]{0,128}$/.test(value) ||
+        (value.startsWith('agent/') && connectionName.safeParse(value.slice(6)).success),
+    ),
 })
 export type Preferences = z.infer<typeof preferences>
 export const defaults: Preferences = {
@@ -64,7 +68,11 @@ export function policyFor(appId: number, account: Account, entry: Entry): Policy
     repository: entry.name,
     repositoryId: entry.id,
     bindings: [],
-    local: model ? { host: 'ollama', port: 11434, model } : null,
+    local: model.startsWith('agent/')
+      ? { host: 'agent', model: model.slice(6) }
+      : model
+        ? { host: 'ollama', port: 11434, model }
+        : null,
   })
 }
 
