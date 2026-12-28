@@ -25,6 +25,7 @@ export type Job = {
   key: string
   pr: number
   generation: number
+  head?: string
   revision: string
   state: 'queued' | 'refresh' | 'published' | 'idle'
   deliveries: Delivery[]

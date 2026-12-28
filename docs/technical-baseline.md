@@ -28,7 +28,7 @@ flowchart TD
 
 ## GitHub adoption
 
-Each self-hosted operator registers and installs their own GitHub App on selected repositories. The webhook points to that instance, not a centralized service. Verify raw-body signatures; persist and deduplicate jobs before acknowledging deliveries; use scoped installation tokens; recheck current PR state before publishing. Initial integration uses Octokit. Read contents and CI evidence, publish PR reports/checks; no source writes, approvals, merges or administration privileges. Verify exact permissions and events during implementation. GitHub App manifest onboarding is a possible later improvement, not a pilot prerequisite. GitHub-native critical acknowledgements require separate agent and human credentials.
+Each self-hosted operator registers a dedicated GitHub App. Managed mode pins one installation account. GitHub may grant selected or all repositories. IRF requires explicit repository enablement in both cases. The webhook points to that instance, not a centralized service. Verify raw-body signatures; persist and deduplicate jobs before acknowledging deliveries; use scoped installation tokens; recheck current PR state before publishing. Initial integration uses Octokit. Read contents and CI evidence, publish PR reports/checks; no source writes, approvals, merges or administration privileges. Verify exact permissions and events during implementation. The private React and MUI workspace supports manifest registration and existing App import. GitHub-native critical acknowledgements require separate agent and human credentials.
 
 ## Build and public distribution
 

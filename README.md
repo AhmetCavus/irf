@@ -17,7 +17,7 @@ Imagine an online checkout that retries a payment after a gateway timeout. The c
 - **Focus:** behaviour-based review of consequential changes, with mandatory policy-critical items and full-diff access. Single-file PRs bypass focus selection.
 - **Decide:** human checkpoints, critical acknowledgements and corrective prompts. AI findings alone never block merging.
 
-IRF targets self-hosted, local-first operation with GitHub-native review and a private multi-repository inbox. Each repository is analyzed independently. OpenSpec is the first specification adapter. Progressive enforcement begins with Observe mode.
+Managed IRF connects one GitHub account to a private administration workspace. Discover the repositories granted to the App, enable reviews independently and follow activity in one inbox. Each repository is analyzed independently. OpenSpec is the first specification adapter. Progressive enforcement begins with Observe mode.
 
 ## Architecture and development
 
@@ -29,7 +29,7 @@ IRF targets self-hosted, local-first operation with GitHub-native review and a p
 - [Synthetic payment-retry example](examples/payment-retries.md)
 - [Archived Observe proposal](openspec/changes/archive/2026-12-28-observe-proposal-bound-reviews/proposal.md)
 - [Pull request review specification](openspec/specs/pr-review/spec.md)
-- [Connect GitHub through the private admin page](docs/github-onboarding.md)
+- [Connect GitHub and manage repositories](docs/github-onboarding.md)
 - [Run the Observe pilot](docs/observe.md)
 - [Acceptance matrix](verification/acceptance-matrix.csv) and [verification results](verification/observe-results.md)
 

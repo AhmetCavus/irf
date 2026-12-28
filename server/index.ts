@@ -3,6 +3,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Yappio } from 'yappio'
 import { parsePolicy, type Policy } from '../core/policy.ts'
 import { adminOrigin, setupController } from './admin/routes.ts'
+import { managedSession } from './admin/runtime.ts'
+import { recordActivity } from './repositories/administration.ts'
 import { setupStore } from './repositories/setup-store.ts'
 import { onboarding } from './services/onboarding.ts'
 import { webhookController } from './controllers/webhook.ts'
@@ -61,41 +63,20 @@ function reviewSession(initial: Policy, privateKey: string, secret: string, poli
       return (await github()).authorized(pr, comment)
     },
   }
-  let open = true
-  let lastDelivery: string | undefined
-  const pending = new Set<Promise<number>>()
-  const controller = webhookController(async (...args) => {
-    const request = webhook(policy(), secret, live, jobs)(...args)
-    pending.add(request)
-    try {
-      const status = await request
-      if (status === 202 || status === 204) lastDelivery = new Date().toISOString()
-      return status
-    } finally {
-      pending.delete(request)
-    }
-  })
+  const controller = webhookController((...args) => webhook(policy(), secret, live, jobs)(...args))
   async function poll() {
-    while (open) {
+    while (true) {
       try {
         const key = await jobs.next(Date.now())
-        if (open && key)
-          await work({ policy, record: jobs.record, github: await github(), generate, jobs }, key)
+        if (key) await work({ policy, record: jobs.record, github: await github(), generate, jobs }, key)
       } catch {
         console.error('IRF worker unavailable')
       }
-      if (open) await sleep(1000)
+      await sleep(1000)
     }
   }
-  const worker = poll()
-  return {
-    controller,
-    lastDelivery: () => lastDelivery,
-    async stop() {
-      open = false
-      await Promise.allSettled([worker, ...pending])
-    },
-  }
+  void poll()
+  return { controller }
 }
 
 async function start() {
@@ -111,21 +92,10 @@ async function start() {
       authAdmin: { enabled: false, rootAccessSupported: false, rootResetSupported: false },
     },
   })
-  let session: ReturnType<typeof reviewSession> | undefined
   const setup =
-    mode === 'managed'
-      ? onboarding(setupStore(required('IRF_CONFIGURATION_DIR')), {
-          start(policy, key, secret) {
-            session = reviewSession(policy, key, secret)
-          },
-          async pause() {
-            const current = session
-            session = undefined
-            await current?.stop()
-          },
-          lastDelivery: () => session?.lastDelivery(),
-        })
-      : undefined
+    mode === 'managed' ? onboarding(setupStore(required('IRF_CONFIGURATION_DIR')), recordActivity) : undefined
+  const managed = setup && managedSession(setup, recordActivity)
+  let controller = managed && webhookController(managed.hook)
   app.use((server) => {
     server.use(
       (_error: unknown, _request: unknown, response: import('node:http').ServerResponse, _next: unknown) => {
@@ -135,16 +105,17 @@ async function start() {
     if (setup)
       setupController(server, setup, adminOrigin(process.env.IRF_ADMIN_ORIGIN || 'http://127.0.0.1:8101'))
     server.post('/webhook', (...args: Parameters<ReturnType<typeof webhookController>>) => {
-      if (!session) {
+      if (!controller) {
         args[1].writeHead(503).end()
         return
       }
-      return session.controller(...args)
+      return controller(...args)
     })
   })
   await app.start()
-  if (review) session = reviewSession(review.initial, review.privateKey, review.secret, review.policy)
-  else if (setup) await setup.restore()
+  if (review)
+    controller = reviewSession(review.initial, review.privateKey, review.secret, review.policy).controller
+  else if (managed) await managed.start()
   else console.warn('IRF setup mode. Reviews are disabled and webhooks return 503.')
 }
 

@@ -55,6 +55,15 @@ async function metadataClient(key: AppKey, installationId: number) {
   return githubClient(token)
 }
 
+export const targetSchema = z.strictObject({
+  accountId: z.int().positive(),
+  installationId: z.int().positive(),
+  login: z.string().regex(/^[\w-]+$/),
+  grant: z.enum(['selected', 'all']),
+  suspended: z.boolean(),
+})
+export type Target = z.infer<typeof targetSchema>
+
 export const githubSetup = {
   exchange(code: string) {
     return check(
@@ -82,24 +91,62 @@ export const githubSetup = {
     })
   },
 
-  async repositories(key: AppKey) {
+  async accounts(key: AppKey) {
     const api = await authenticated(key)
     const installations = await api.paginate(api.apps.listInstallations, { per_page: 100 })
-    const repos: { id: number; name: string }[] = []
-    for (const item of installations) {
-      if (item.suspended_at || item.repository_selection !== 'selected') continue
-      const client = await metadataClient(key, item.id)
-      const available = await client.paginate(client.apps.listReposAccessibleToInstallation, {
-        per_page: 100,
-      })
-      for (const repo of available) {
-        if (!repo.archived && !repo.disabled) repos.push({ id: repo.id, name: repo.full_name })
-      }
-    }
-    return repos.sort((a, b) => a.name.localeCompare(b.name))
+    return installations.flatMap((item) => {
+      if (item.app_id !== key.appId || !item.account || !('login' in item.account)) return []
+      return [
+        targetSchema.parse({
+          accountId: item.account.id,
+          installationId: item.id,
+          login: item.account.login,
+          grant: item.repository_selection,
+          suspended: !!item.suspended_at,
+        }),
+      ]
+    })
   },
 
-  async resolve(key: AppKey, repository: string, operator: string) {
+  async operator(key: AppKey, target: Target, login: string, slug: string) {
+    const client = await metadataClient(key, target.installationId)
+    const { data: user } = await check('Check the human operator login.', () =>
+      client.users.getByUsername({ username: login }),
+    )
+    const { data: bot } = await client.users.getByUsername({ username: slug + '[bot]' })
+    if (user.type !== 'User' || user.login.toLowerCase() !== login.toLowerCase() || bot.type !== 'Bot')
+      throw new SetupError('Choose a human operator.')
+    return { operator: user.login, operatorId: user.id, botId: bot.id }
+  },
+
+  async repositories(key: AppKey, target: Target) {
+    if (target.suspended) throw new SetupError('The installation is suspended.')
+    const client = await metadataClient(key, target.installationId)
+    let total: number | undefined
+    const incomplete = new SetupError('Incomplete repository list. Retry the GitHub refresh.')
+    const repos = await client.paginate(
+      client.apps.listReposAccessibleToInstallation,
+      { per_page: 100 },
+      (page) => {
+        const count = page.data.total_count
+        if (total !== undefined && count !== total) throw incomplete
+        total = count
+        return page.data
+      },
+    )
+    if (total !== repos.length || new Set(repos.map((r) => r.id)).size !== total) throw incomplete
+    return repos
+      .filter((repo) => repo.owner.id === target.accountId)
+      .map((repo) => ({
+        id: repo.id,
+        name: repo.full_name,
+        archived: !!(repo.archived || repo.disabled),
+        updated: repo.updated_at ?? null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  },
+
+  async resolve(key: AppKey, repository: string, operator: string, account: Target) {
     const api = await authenticated(key)
     const { data: app } = await api.apps.getAuthenticated()
     if (app?.id !== key.appId || !app.slug) throw new SetupError('Verify the GitHub App credentials.')
@@ -111,15 +158,21 @@ export const githubSetup = {
     if (
       installed.suspended_at ||
       installed.app_id !== key.appId ||
-      installed.repository_selection !== 'selected'
+      installed.id !== account.installationId ||
+      installed.account?.id !== account.accountId
     )
-      throw new SetupError('Use an active installation with Only select repositories on GitHub.')
+      throw new SetupError('Installation changed. Verify the connected GitHub account.')
     verifyAccess(installed)
 
     const installationId = installed.id
     const client = await metadataClient(key, installationId)
     const { data: target } = await client.repos.get({ owner, repo })
-    if (target.full_name !== repository || target.archived || target.disabled)
+    if (
+      target.owner.id !== account.accountId ||
+      target.full_name !== repository ||
+      target.archived ||
+      target.disabled
+    )
       throw new SetupError('Repository changed or unavailable. Refresh the selection.')
     const identity = { appId: key.appId, installationId, repositoryId: target.id, repository }
     const scoped = await check('Verify installation approval for all requested permissions.', () =>
@@ -151,6 +204,8 @@ export const githubSetup = {
     }
     const { data } = await api.apps.getWebhookConfigForApp()
     if (data.url !== url || data.content_type !== 'json' || data.insecure_ssl !== '0' || !data.secret)
-      throw new SetupError('Webhook settings changed. Preview and enable again to restore them.')
+      throw new SetupError(
+        'Webhook settings changed. Restore the dedicated URL and JSON delivery in GitHub and retry.',
+      )
   },
 }

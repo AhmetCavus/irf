@@ -14,6 +14,7 @@ export type Services = {
   jobs: Jobs
   github: Github
   policy: () => Policy
+  beforePublish?: () => Promise<void>
   generate: Generate
 }
 
@@ -93,6 +94,7 @@ async function processJob(services: Services, job: Job) {
     digest(await observeRuns(github, live.head, collected.blobs)) === collected.ciDigest &&
     (await authorized()) &&
     (await same())
+  await services.beforePublish?.()
   const publish = Boolean(report && (await fresh()))
   if (!owns(job, await current())) return
   const commentId = await github.publish(job.pr, id, publish && report ? report.body : refresh)
@@ -107,6 +109,7 @@ async function processJob(services: Services, job: Job) {
     }
     const latest = await current()
     if (latest?.lease?.token !== job.lease?.token || (latest?.lease?.until ?? 0) <= Date.now()) return
+    await services.beforePublish?.()
     await github.publish(job.pr, commentId, refresh)
   }
   await save({
@@ -117,13 +120,16 @@ async function processJob(services: Services, job: Job) {
   })
 }
 
-export async function work(services: Services, key: string) {
+type DeferredServices = { jobs: Jobs; prepare: (job: Job) => Promise<Services> }
+
+export async function work(services: Services | DeferredServices, key: string) {
   const job = await claim(services.jobs, key)
   if (!job) return
   try {
-    await processJob(services, job)
+    await processJob('prepare' in services ? await services.prepare(job) : services, job)
   } catch {
     console.error('IRF review pending retry')
+    return 'retry' as const
   } finally {
     await release(services.jobs, job)
   }

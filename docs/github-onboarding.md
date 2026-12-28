@@ -1,6 +1,6 @@
 # Connect GitHub to IRF
 
-Use this flow for one dedicated GitHub App, one repository and one operator. Start with a disposable repository. You can import the App you already registered. Keep the existing file-based workflow for trusted CI job mappings or custom inference settings.
+Use this flow for one dedicated GitHub App, one installation account and one human operator. One instance can review multiple repositories granted to that installation. Start with a disposable repository. You can import the App you already registered. Keep the existing file-based workflow for trusted CI job mappings or custom inference settings.
 
 ## Start the private page
 
@@ -14,23 +14,43 @@ Use this flow for one dedicated GitHub App, one repository and one operator. Sta
 
 4. Sign in with an IRF Yappio administrator account. On a fresh database the default login is `admin` and the initial password comes from `INITIAL_ADMIN_PASS`. Changing the environment does not reset an existing password.
 
-Docker publishes the API on host loopback for private access. Never forward the entire port to public ingress. An existing private HTTPS proxy can set `IRF_ADMIN_ORIGIN` to its exact origin, preserve Host, and forward the setup assets, authentication and callback routes. Exclude query strings from proxy logs. For direct Node startup, also set `IRF_CONFIGURATION_DIR` to an existing absolute directory outside the checkout with mode 0700 owned by the runtime user. Match the admin origin to your private port.
+Docker publishes the API on host loopback for private access. Never forward the entire port to public ingress. An existing private HTTPS proxy can set `IRF_ADMIN_ORIGIN` to its exact origin, preserve Host, and forward the setup assets, authentication and callback routes. Exclude query strings from proxy logs. For direct Node startup, build the local UI with `npm ci --prefix admin` and `npm run build --prefix admin`. Docker does this during the build. For direct startup, set `IRF_CONFIGURATION_DIR` to an existing absolute directory outside the checkout with mode 0700 owned by the runtime user. Match the admin origin to your private port.
 
 ## Connect and verify
 
-1. Enter your public webhook URL, for example `https://reviews.example.com/webhook`. Use a dedicated App. **Enabling reviews changes the URL and secret for the entire App.**
+1. Enter your public webhook URL, for example `https://reviews.example.com/webhook`. Use a dedicated App. **Enabling the first repository sets the URL and signing secret for the entire App.**
 2. Choose one connection method.
-   - **Create App on GitHub** starts [GitHub's manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) for a personal account. Name the App, return in the same tab and sign in again within 15 minutes. IRF exchanges the code on the server. If interrupted after registration, import the existing App with a fresh private key.
-   - **Use an existing App** accepts the App ID and a downloaded private key file. The SHA256 fingerprint cannot replace the PEM. The browser sends the file to the private IRF host. Ensure webhooks are active, select JSON, subscribe to issue comments and pull requests, grant Issues write and grant read access to metadata, contents, pull requests, checks and Actions.
-3. Use **Install on GitHub** if needed. Grant access using **Only select repositories**. Approve any permission changes, then refresh repositories. Suspended installations, all-repository installations and archived or disabled repositories are excluded.
-4. Choose the repository and enter the operator's GitHub login. The operator must have write or admin access. Defaults are 30 days of history, deterministic analysis and no CI bindings. Unmapped evidence stays unverified. Add path prefixes and a trusted local Ollama model if needed. Follow the [local inference safeguards](observe.md#trusted-configuration).
-5. Select **Verify and preview**. Check the operator, repository, policy and destination. Confirm within five minutes. IRF rechecks GitHub, configures the webhook and enables manual Observe reviews without restarting. No comment is posted during setup.
-6. Redeliver an installation event from GitHub's Recent deliveries. Use **Check status** to see the last accepted signed delivery in this session. A successful configuration check alone cannot confirm delivery. For a test review follow the [pilot procedure](observe.md#pilot-replay).
+   - **Register on GitHub** starts [GitHub's manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) for a personal account. Name the App, return in the same tab and sign in again within 15 minutes. IRF exchanges the code on the server. If interrupted after registration, import the existing App with a fresh private key.
+   - **Import an existing GitHub App** accepts the App ID and a downloaded private key file. The SHA256 fingerprint cannot replace the PEM. The browser sends the file to the private IRF host. Ensure webhooks are active, select JSON, subscribe to issue comments and pull requests, grant Issues write and grant read access to metadata, contents, pull requests, checks and Actions.
+3. Open **Install on GitHub**. Grant **Only select repositories** to minimize access, or **All repositories** to include future projects. Approve permissions and choose **Refresh installations**.
+4. Confirm the GitHub account and the human operator’s login. The App owner, installation target and operator may differ. Only the chosen installation supplies the inventory. IRF resolves the numeric identities automatically.
+5. In **Repositories**, select **Enable** on one available project. Review the inherited settings, verify any overrides and choose **Preview and enable**. Confirm after checking the identities, destination and local inference setting. The operator must have write or admin access. No review is requested during setup.
+6. Redeliver an installation event from GitHub’s Recent deliveries. Check **Connection** for the last signed delivery and **Activity** for its outcome. Test a pull request using the [pilot procedure](observe.md#pilot-replay). Repeat step 5 for additional repositories. They share the original webhook and signing secret.
 
-## Pause and recover
+## Run the workspace
 
-**Pause reviews** closes webhook intake and stops scheduling new work. A review already in flight can finish. Saved jobs remain in MongoDB. While paused you can change review settings or replace the key for the same App. Confirmed identities and the webhook destination stay pinned to this deployment. A new repository or operator requires a separate trusted configuration.
+| View | What to check |
+| --- | --- |
+| Dashboard | Review status, enabled repositories, pending jobs, retained reports, failures over the last day and recent activity. Counts reflect retained records. |
+| Connection | Installation scope, operator, destination, required permissions, delivery time, account pause and credential replacement. |
+| Repositories | Search the inventory, check access, compare the GitHub update time with the last review and control each repository. |
+| Reviews | Search by repository and switch between pending work and report history. Open the PR, report comment or full diff. Check revision and coverage before relying on a report. A report link opens the current GitHub comment, which may have changed since that revision. |
+| Activity | Filter delivery, review, configuration and connection outcomes by category and repository. |
+| Settings | Preview which repositories will change when updating defaults. Confirm within five minutes. |
 
-The Docker volume `irf-configuration` stores a plaintext, mode 0600 connection file in a mode 0700 directory. Protect the host and encrypt backups. Do not copy the volume into source control or delete it with `down -v`. The admin API never returns the stored key or secret. Run one instance per volume.
+Set protected paths and expected scope as one prefix per line. Retention is 1–365 days, initially 30. A blank model disables inference. Set a model only if the trusted local Ollama service is available. Clearing **Inherit** and entering an empty value explicitly disables that model or path list. Selecting **Inherit** again removes the override. Retained history expires on its original schedule.
 
-On restart, IRF rechecks enabled connections with GitHub. If verification fails, reviews remain off. Check the page, correct GitHub access, refresh repositories and preview again. Paused instances stay paused. To roll back, pause, restore any previous webhook URL and secret on GitHub, switch to `setup` or restore the original file settings for `observe`, and recreate the container.
+The workspace checks local status every 30 seconds while visible. Use **Refresh access** for a fresh GitHub check. Signed installation changes also trigger discovery. A failed refresh leaves the previous complete list and timestamp visible. Retry after resolving the warning. New repositories start disabled. Removal, transfer, rename or archival stops the affected repository. Restore access, refresh and explicitly enable again. A suspended installation pauses the entire account.
+
+## Pause, upgrade and recover
+
+**Pause** on a repository affects that queue only. **Pause account** stops new review work while preserving repository choices. Processing checks access and current policy before publication. An outbound GitHub write already sent cannot be recalled. While paused, use **Update credentials** to replace the key for the same App. **Resume account** requires confirmation and rechecks the enabled repositories. The account, operator and webhook destination remain pinned.
+
+Run one instance per `irf-configuration` volume. The directory uses mode 0700 and the plaintext connection file uses mode 0600. Protect the host and encrypt backups. Never copy the volume into source control or delete it with `down -v`.
+
+1. Before upgrading, back up the private volume and note the previous image. Pause first if the old instance should remain paused after upgrade or rollback.
+2. Start the new image with the same volume. IRF verifies a previous selection before saving version 2. Existing settings become explicit overrides. Additional repositories stay disabled. An imported App without a selection still needs account confirmation.
+3. If verification fails, the original file stays in place. Correct GitHub access and retry. Malformed files or unsafe file permissions prevent startup. Recover from the private backup before retrying.
+4. To roll back, pause the account and stop IRF. Preserve the current file separately. Restore the original `connection.v1.json` as `connection.json` with the original runtime owner and mode 0600. Start the previous image and verify access. The backup carries its original enabled state and key. Check any intervening credential changes before starting. Keep jobs and history intact.
+
+See [verification evidence and remaining live checks](../verification/account-based-admin-frontend.md).

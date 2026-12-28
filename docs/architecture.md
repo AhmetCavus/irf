@@ -312,7 +312,7 @@ Keep raw patches, source context, model input and unfiltered output in memory fo
 
 ### Trust boundaries
 
-- Validate GitHub delivery signatures and replay keys. Restrict installation access to selected repositories. Scope runtime permissions to reading required PR, source and CI data, writing checks and posting the report. Verify the concrete permission set during the pilot. Keep branch administration with the owner.
+- Validate GitHub delivery signatures and replay keys. Prefer selected-repository grants. Managed mode also accepts an all-repository grant for discovery, with independent opt-in and repository-scoped review tokens for each project. Scope runtime permissions to reading required PR, source and CI data, writing checks and posting the report. Verify the concrete permission set during the pilot. Keep branch administration with the owner.
 - Treat PR titles, comments, patches, specification text, CI logs and model content as untrusted data. Parse commands only through the dedicated event handler. Escape output, validate links and prevent model text from triggering tools, mentions or commands.
 - Read CI evidence from an expected producer and approved workflow definition. A similarly named job, a changed workflow or a PR-supplied result URL cannot satisfy a protected requirement by itself. Ignore IRF’s own checks as evidence.
 - Route by trusted repository policy before sending material. Start local-only, with bounded context, response size, timeout and concurrency. Allow a cloud route only after explicit configuration for the data involved. Record route and usage. If no eligible route remains, publish incomplete status. Never silently send source elsewhere.

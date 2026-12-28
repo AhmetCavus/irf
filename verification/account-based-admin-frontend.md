@@ -1,0 +1,25 @@
+# Account administration verification
+
+This is the final implementation of [account-based-admin-frontend](../openspec/changes/account-based-admin-frontend/proposal.md), tasks 1.1–1.4, 2.1–2.3, 3.1–3.4 and 4.1–4.2. The previous single-selection limit prevented an operator from managing a second project. The new boundary is one verified installation with explicit per-repository review controls. The App owner and human operator may be different people.
+
+## Automated checks
+
+- `npm run check`, `npm run check:host`, `npm run check --prefix admin` and `npm run build --prefix admin` passed. Install the root and admin dependencies first. The host check also requires the private Yappio package.
+- `npm test` passed 55 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
+- `openspec validate --all --strict` passed the change and both existing specifications.
+
+## Disposable deployment exercise
+
+Hosted and standalone Compose configurations resolved for `setup`, `managed` and file-based `observe`. Both image builds succeeded. The mode is selected at runtime. Temporary containers used isolated MongoDB, synthetic credentials and a simulated GitHub transport. The host routing configuration and live service were unchanged.
+
+- The internal webhook integration check returned 503 in setup. File-based Observe rejected an invalid signature with 401 and returned 204 for a signed ping. Managed mode rejected an altered request and accepted a signed ping.
+- A headless browser exercised the private page at 1180 × 830 and 375 × 844. It covered the initial empty dashboard, manifest creation and callback, App import, account selection, enabling two repositories, previewing a default change affecting both, all six views and session expiry. Unauthenticated and wrong-origin API requests returned 403. Simulating session expiry removed private content.
+- After restart, a simulated GitHub outage kept both entries and the last sync time visible with a warning. Retry, pause, replacement of the test key and confirmed resume succeeded.
+- Synthetic jobs and history included an unrelated installation, an unknown repository and the same PR number under both authorized repositories. Account counts, repository searches, pagination, incomplete analysis, report links and full-diff links were checked. Unexpected source fields were absent from the returned data.
+- Two simultaneous signed requests for PR 42 with distinct head revisions and a shared delivery ID went through the Yappio host, MongoDB and the single worker. Replaying both requests produced exactly two mock publications in total. The mock checked the full-diff destination and repository separation. Each stored history record matched its own revision and comment ID.
+
+## Migration and remaining checks
+
+Temporary directory tests exercised enabled, paused, imported-only, malformed and unverifiable configurations. A failed hook check left the old file untouched and reviews off. A successful migration preserved the previous effective policy, wrote a mode 0600 backup and left new repositories disabled. Restoring that backup recovered the original configuration. See the [operator rollback procedure](../docs/github-onboarding.md#pause-upgrade-and-recover).
+
+No production upgrade, hosted ingress or live GitHub pilot was performed. Before rollout, verify backup recovery on the target host, real installation permissions, a signed delivery through the public webhook, and a manual request on each of two disposable repositories. Check report targets, coverage, full-diff access and pause behavior. Email OTP delivery and live local inference were outside the synthetic exercise.

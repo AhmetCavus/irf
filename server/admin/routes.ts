@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { ServerResponse } from 'node:http'
 import { retrieveProfileFromToken, type YappioServer } from 'yappio'
+import { view } from '../repositories/administration.ts'
 import { SetupError } from '../repositories/github-app.ts'
 import type { onboarding } from '../services/onboarding.ts'
 
@@ -40,7 +41,7 @@ export function setupController(server: YappioServer, setup: ReturnType<typeof o
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com; object-src 'none'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com; object-src 'none'",
     )
     if (req.headers.host !== host || (req.method === 'POST' && req.headers.origin !== origin)) {
       res.writeHead(403).end()
@@ -51,7 +52,7 @@ export function setupController(server: YappioServer, setup: ReturnType<typeof o
 
   for (const [path, name, mime] of [
     ['/setup', 'index.html', 'text/html'],
-    ['/setup.js', 'setup.js', 'text/javascript'],
+    ['/setup.js', 'dist/setup.js', 'text/javascript'],
     ['/setup.css', 'setup.css', 'text/css'],
   ]) {
     const source = readFileSync(new URL('./' + name, import.meta.url))
@@ -66,7 +67,13 @@ export function setupController(server: YappioServer, setup: ReturnType<typeof o
     if (!admin) return res.writeHead(403).end()
     res.setHeader('Content-Type', 'application/json')
     try {
-      res.end(JSON.stringify(await setup.run(req.body, admin, origin)))
+      res.end(
+        JSON.stringify(
+          req.body?.action === 'view'
+            ? await view(setup, req.body)
+            : await setup.run(req.body, admin, origin),
+        ),
+      )
     } catch (error) {
       const message = error instanceof SetupError ? error.message : 'Configuration unavailable.'
       res.writeHead(400).end(JSON.stringify({ error: message }))
