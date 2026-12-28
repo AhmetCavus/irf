@@ -1,7 +1,7 @@
 name: irf
 services:
   api:
-    container_name: irf-api
+    container_name: irf
     extends:
       file: ./irf.modes.yml
       service: ${IRF_MODE:-observe}

@@ -62,3 +62,11 @@ A separate upgrade check seeded the previous indexes and synthetic records. Star
 Partial delivery for tasks 1.1, 1.2 and 4.1 of `observe-proposal-bound-reviews`. Docker rejected missing GitHub bind sources after a successful build. Explicit setup mode allows the operator to verify the host and database before connecting GitHub. Observe remains the default and its review requirements are unchanged.
 
 The Yoster server's Compose client built and started IRF in setup mode. Its internal health request returned 200 with a healthy database and the setup label. The webhook returned 503. Docker reported no mounts or published ports. In a separate disposable stack with synthetic GitHub configuration and the mode omitted, health returned 200, an invalid signature returned 401 and a signed ping returned 204. Both TypeScript checks and all 31 tests passed. No live GitHub installation or external webhook delivery was exercised.
+
+## 28 December follow-up · Webhook path
+
+Partial delivery for tasks 1.1, 1.2 and 4.1 of `observe-proposal-bound-reviews`. The app and ingress now use `POST /webhook` so a dedicated hostname needs no path rewrite. Existing deployments must update the GitHub App URL and ingress together with the server.
+
+Both TypeScript checks, all 31 tests and strict OpenSpec validation passed. In setup mode, internal health returned 200. GitHub redelivered an installation event to the public endpoint and received the expected 503. Public GET, the previous webhook path and public health returned 404. In a separate disposable Observe stack, `verification/webhook.integration.ts` confirmed 401 for an invalid signature and 204 for a locally signed ping.
+
+Rechecking the signature with a reserialized payload from GitHub's delivery history returned 401. This does not establish whether the configured secrets match because signature verification requires the original request bytes. A live signed delivery in Observe mode remains unverified. No review was requested.
