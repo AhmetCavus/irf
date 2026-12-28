@@ -6,7 +6,7 @@ Use this flow for one dedicated GitHub App, one installation account and one hum
 
 1. Set `IRF_MODE=managed` in the private root `.env`. Keep your existing MongoDB connection, JWT secret and Yappio admin settings. On a new deployment, start from `.env.example` and replace the empty host secrets. Managed mode needs no GitHub files or environment secrets.
 2. Follow the [Yoster build instructions](observe.md#build-and-start) or [standalone Compose instructions](observe.md#standalone-docker-pilot). Recreate the container once when changing modes. Keep the public HTTPS route limited to `POST /webhook`.
-3. Open [the private page](http://127.0.0.1:8101/setup) on the Docker host. From another machine, keep this SSH tunnel open and use that same browser address.
+3. In Yoster, choose **Open** on the **Intelligent Review Focus** card, or visit [the private workspace](http://127.0.0.1:8101/setup). The shortcut uses the browser's loopback address. From another machine, start this SSH tunnel first and keep it open.
 
    ```sh
    ssh -N -L 8101:127.0.0.1:8101 user@your-docker-host

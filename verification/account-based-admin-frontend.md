@@ -12,6 +12,7 @@ This is the final implementation of [account-based-admin-frontend](../openspec/c
 
 Hosted and standalone Compose configurations resolved for `setup`, `managed` and file-based `observe`. Both image builds succeeded. The mode is selected at runtime. Temporary containers used isolated MongoDB, synthetic credentials and a simulated GitHub transport. The host routing configuration and live service were unchanged.
 
+- Yoster's manifest discovery service loaded the IRF manifest in an isolated fixture. The **Open** URL matched the private workspace at `http://127.0.0.1:8101/setup`. Health and management retained their internal Docker addresses. The hosted Compose configuration published port 8101 on loopback only in managed mode.
 - The internal webhook integration check returned 503 in setup. File-based Observe rejected an invalid signature with 401 and returned 204 for a signed ping. Managed mode rejected an altered request and accepted a signed ping.
 - A headless browser exercised the private page at 1180 × 830 and 375 × 844. It covered the initial empty dashboard, manifest creation and callback, App import, account selection, enabling two repositories, previewing a default change affecting both, all six views and session expiry. Unauthenticated and wrong-origin API requests returned 403. Simulating session expiry removed private content.
 - After restart, a simulated GitHub outage kept both entries and the last sync time visible with a warning. Retry, pause, replacement of the test key and confirmed resume succeeded.

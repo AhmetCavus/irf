@@ -47,7 +47,7 @@ Run `npm run check:yoster` on the Docker host from the project root after instal
 
 1. Make the project directory and its root `.env` available to Yoster. The [manifest](../yappai.host.yaml) declares one service, `irf`, on the existing `dev-proxy` network. Set `DB_URI_DOCKER` to the shared MongoDB URI with credentials scoped to `irf_observe`. The sample URI without credentials is for the isolated pilot below.
 2. Build from a trusted checkout. All Docker modes use BuildKit to mount an npm configuration during dependency installation. The [default registry file](../docker/registry.npmrc.example) points to Verdaccio on the Docker host. If authentication is required, set `IRF_NPMRC_FILE` to a private npmrc readable by the Compose client, including Yoster for managed builds. Relative paths start in `docker/`. Keep the resulting image private while Yappio redistribution terms are pending.
-3. In Yoster, select **Intelligent Review Focus** and start it with a build. Yoster checks `http://irf:4000/yappio/health` internally. Managed mode binds host loopback port 8101. The other hosted modes publish no host port. To run the same stack from the project root, use
+3. In Yoster, select **Intelligent Review Focus** and start it with a build. Yoster checks `http://irf:4000/yappio/health` internally. The **Open** shortcut is static. It reaches the [private workspace](github-onboarding.md#start-the-private-page) only in managed mode, which binds host loopback port 8101. The other hosted modes publish no host port. To run the same stack from the project root, use
 
    ```sh
    docker compose --env-file .env -f docker/docker-compose.yml up -d --build --wait
