@@ -18,8 +18,7 @@ function required(name: string) {
   return value
 }
 
-async function start() {
-  for (const name of ['DB_URI', 'JWT_SECRET', 'INITIAL_ADMIN_PASS']) required(name)
+function reviewConfiguration() {
   const loadPolicy = () => parsePolicy(JSON.parse(readFileSync(required('IRF_POLICY_FILE'), 'utf8')))
   const initial = loadPolicy()
   function policy() {
@@ -37,11 +36,19 @@ async function start() {
   }
   const secret = required('IRF_WEBHOOK_SECRET')
   const privateKey = readFileSync(required('IRF_PRIVATE_KEY_FILE'), 'utf8')
+  return { initial, policy, secret, privateKey }
+}
+
+async function start() {
+  for (const name of ['DB_URI', 'JWT_SECRET', 'INITIAL_ADMIN_PASS']) required(name)
+  const mode = process.env.IRF_MODE ?? 'observe'
+  if (mode !== 'setup' && mode !== 'observe') throw new Error('Invalid IRF_MODE')
+  const review = mode === 'observe' ? reviewConfiguration() : null
   const app = new Yappio({
     platform: {
       enabled: true,
       appId: 'irf',
-      appName: 'Intelligent Review Focus',
+      appName: review ? 'Intelligent Review Focus' : 'Intelligent Review Focus (setup)',
       authAdmin: { enabled: false, rootAccessSupported: false, rootResetSupported: false },
     },
   })
@@ -52,7 +59,7 @@ async function start() {
         response.writeHead(400).end()
       },
     )
-    server.post('/irf/webhook', (...args: Parameters<ReturnType<typeof webhookController>>) => {
+    server.post('/webhook', (...args: Parameters<ReturnType<typeof webhookController>>) => {
       if (!controller) {
         args[1].writeHead(503).end()
         return
@@ -61,6 +68,11 @@ async function start() {
     })
   })
   await app.start()
+  if (!review) {
+    console.warn('IRF setup mode. Reviews are disabled and webhooks return 503.')
+    return
+  }
+  const { initial, policy, secret, privateKey } = review
   const jobs = jobRepository(initial)
   let cached: Awaited<ReturnType<typeof installation>> | undefined
   let expires = 0

@@ -1,7 +1,10 @@
 name: irf
 services:
   api:
-    container_name: irf-api
+    container_name: irf
+    extends:
+      file: ./irf.modes.yml
+      service: ${IRF_MODE:-observe}
     build:
       context: ..
       dockerfile: docker/server.Dockerfile
@@ -18,21 +21,6 @@ services:
       DB_ENGINE: mongodb
       DB_URI: ${DB_URI_DOCKER:?Set DB_URI_DOCKER in the IRF .env}
       ENABLE_WEBSOCKET: "false"
-      IRF_POLICY_FILE: /run/irf/observe.json
-      IRF_PRIVATE_KEY_FILE: /run/irf/github-app.pem
-    volumes:
-      - type: bind
-        source: ${IRF_POLICY_FILE:?Set IRF_POLICY_FILE to the absolute policy path}
-        target: /run/irf/observe.json
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${IRF_PRIVATE_KEY_FILE:?Set IRF_PRIVATE_KEY_FILE to the absolute PEM path}
-        target: /run/irf/github-app.pem
-        read_only: true
-        bind:
-          create_host_path: false
     expose: ["4000"]
     networks: [dev-proxy]
     security_opt: ["no-new-privileges:true"]

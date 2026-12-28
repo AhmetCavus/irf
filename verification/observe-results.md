@@ -3,7 +3,7 @@
 ## Partial delivery
 
 ```text
-Proposal: openspec/changes/observe-proposal-bound-reviews/proposal.md
+Proposal: openspec/changes/archive/2026-12-28-observe-proposal-bound-reviews/proposal.md
 Tasks: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 4.1
 Delivery: partial
 Evidence: public typecheck, host typecheck, fixture tests, loopback integration, MongoDB integration, strict OpenSpec validation
@@ -56,3 +56,17 @@ Partial delivery for tasks 1.2, 1.3, 3.4 and 4.1 of `observe-proposal-bound-revi
 Both TypeScript checks, all 28 fixture tests, strict OpenSpec validation and the loopback integration passed. On disposable MongoDB 7, both collections had their indexes before the job repository was constructed. Concurrent inserts and claims each had one winner. The worker skipped an active lease, recovered it after expiry and ignored another repository's jobs. Replaying a history entry preserved the original facts and expiration.
 
 A separate upgrade check seeded the previous indexes and synthetic records. Startup reused the indexes, the worker claimed the existing job and the history remained readable. These checks verified the expiration timestamps and TTL configuration. They did not measure deletion timing or access a live pilot database.
+
+## 28 December follow-up · Yoster startup
+
+Partial delivery for tasks 1.1, 1.2 and 4.1 of `observe-proposal-bound-reviews`. Docker rejected missing GitHub bind sources after a successful build. Explicit setup mode allows the operator to verify the host and database before connecting GitHub. Observe remains the default and its review requirements are unchanged.
+
+The Yoster server's Compose client built and started IRF in setup mode. Its internal health request returned 200 with a healthy database and the setup label. The webhook returned 503. Docker reported no mounts or published ports. In a separate disposable stack with synthetic GitHub configuration and the mode omitted, health returned 200, an invalid signature returned 401 and a signed ping returned 204. Both TypeScript checks and all 31 tests passed. No live GitHub installation or external webhook delivery was exercised.
+
+## 28 December follow-up · Webhook path
+
+Partial delivery for tasks 1.1, 1.2 and 4.1 of `observe-proposal-bound-reviews`. The app and ingress now use `POST /webhook` so a dedicated hostname needs no path rewrite. Existing deployments must update the GitHub App URL and ingress together with the server.
+
+Both TypeScript checks, all 31 tests and strict OpenSpec validation passed. In setup mode, internal health returned 200. GitHub redelivered an installation event to the public endpoint and received the expected 503. Public GET, the previous webhook path and public health returned 404. In a separate disposable Observe stack, `verification/webhook.integration.ts` confirmed 401 for an invalid signature and 204 for a locally signed ping.
+
+Rechecking the signature with a reserialized payload from GitHub's delivery history returned 401. This does not establish whether the configured secrets match because signature verification requires the original request bytes. A live signed delivery in Observe mode remains unverified. No review was requested.
