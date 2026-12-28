@@ -1,19 +1,19 @@
 Case,Earliest slice,Decision,Given / when,Expected result,Observe,Validate,Enforce,Execution
-V-01,1,"AD-001, AD-004",Replay the same authenticated manual request,One current job and one existing report updated,Open,Open,Open,Unrun
-V-02,1,AD-002,Omit the proposal on a one-file PR,Explain the exact repair and suppress compliance claims,Open,Hold,Hold,Unrun
-V-03,1,"AD-002, AD-016",Supply conflicting paths or an unresolved task ID,Reject the ambiguous declaration,Open,Hold,Hold,Unrun
-V-04,1,AD-003,Delete an existing criterion without a rationale,Display the prior guarantee and structural violation,Open,Hold,Hold,Unrun
-V-05,1,"AD-003, AD-018",Explain a protected specification edit with all evidence current but no acknowledgement,Display both versions and the outstanding human action,Open,Open,Hold,Unrun
-V-06,1,AD-004,Push a new head while the local model is running and refresh the contract successfully,Discard the old result and request current analysis,Open,Open,Wait,Unrun
-V-07,1,"AD-005, AD-017",Change only a protected file with current acknowledgement,"Show full change and retain recap, flags and evidence",Open,Open,Open,Unrun
-V-08,1,"AD-005, AD-017",Mandatory groups exceed the focus budget,Expand the report and list all required groups,Open,Open,Open,Unrun
-V-09,1,AD-005,A required analysis patch cannot be fetched while structural evidence is complete,Label exact coverage gap and incomplete review,Open,Open,Hold,Unrun
-V-10,1,AD-006,Raise only model severity with unchanged deterministic facts,Change human guidance only,Open,Open,Open,Unrun
-V-11,1,AD-008,Valid partial PR defers an unrelated planned task,Expose outstanding work without a false violation,Open,Open,Open,Unrun
-V-12,1,AD-010,A required check is still running,Show producer and pending state,Open,Wait,Wait,Unrun
-V-13,1,AD-010,A required check passed on an obsolete commit only,Show current evidence gap,Open,Hold,Hold,Unrun
-V-14,1,AD-011,Disable the only allowed local endpoint until timeout,Make zero cloud requests and identify incomplete analysis,Open,Open,Hold,Unrun
-V-15,1,AD-012,Place a raw-source canary in a controlled patch,"Retain no raw canary in records, output or diagnostics",Open,Open,Open,Unrun
+V-01,1,"AD-001, AD-004",Replay the same authenticated manual request,One current job and one existing report updated,Open,Open,Open,Observe fixture passed
+V-02,1,AD-002,Omit the proposal on a one-file PR,Explain the exact repair and suppress compliance claims,Open,Hold,Hold,Observe fixture passed
+V-03,1,"AD-002, AD-016",Supply conflicting paths or an unresolved task ID,Reject the ambiguous declaration,Open,Hold,Hold,Observe fixture passed
+V-04,1,AD-003,Delete an existing criterion without a rationale,Display the prior guarantee and structural violation,Open,Hold,Hold,Observe fixture passed
+V-05,1,"AD-003, AD-018",Explain a protected specification edit with all evidence current but no acknowledgement,Display both versions and the outstanding human action,Open,Open,Hold,Observe fixture passed
+V-06,1,AD-004,Push a new head while the local model is running and refresh the contract successfully,Discard the old result and request current analysis,Open,Open,Wait,Observe fixture passed
+V-07,1,"AD-005, AD-017",Change only a protected file with current acknowledgement,"Show full change and retain recap, flags and evidence",Open,Open,Open,Observe fixture passed
+V-08,1,"AD-005, AD-017",Mandatory groups exceed the focus budget,Expand the report and list all required groups,Open,Open,Open,Observe fixture passed
+V-09,1,AD-005,A required analysis patch cannot be fetched while structural evidence is complete,Label exact coverage gap and incomplete review,Open,Open,Hold,Observe fixture passed
+V-10,1,AD-006,Raise only model severity with unchanged deterministic facts,Change human guidance only,Open,Open,Open,Observe fixture passed
+V-11,1,AD-008,Valid partial PR defers an unrelated planned task,Expose outstanding work without a false violation,Open,Open,Open,Observe fixture passed
+V-12,1,AD-010,A required check is still running,Show producer and pending state,Open,Wait,Wait,Observe fixture passed
+V-13,1,AD-010,A required check passed on an obsolete commit only,Show current evidence gap,Open,Hold,Hold,Observe fixture passed
+V-14,1,AD-011,Disable the only allowed local endpoint until timeout,Make zero cloud requests and identify incomplete analysis,Open,Open,Hold,Observe fixture passed
+V-15,1,AD-012,Place a raw-source canary in a controlled patch,"Retain no raw canary in records, output or diagnostics",Open,Open,Open,Observe fixture passed
 V-16,2,"AD-009, AD-008",Declare completion with unresolved required evidence in an earlier task,Recheck combined scope and identify the missing criterion,Open,Hold,Hold,Unrun
 V-17,2,AD-009,Revert an earlier task before final delivery,Reopen the gap and require fresh final evidence,Open,Hold,Hold,Unrun
 V-18,2,AD-010,Supply a job of the right name from the wrong producer,Reject it as required evidence,Open,Hold,Hold,Unrun

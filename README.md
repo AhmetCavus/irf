@@ -4,7 +4,7 @@
 
 AI coding agents can generate changes faster than humans can meaningfully review them. IRF is designed to help engineers understand what changed, validate the intended scope, and focus their attention on consequential decisions without losing access to the full pull request.
 
-> Status: architecture and specification phase. No runnable release or measured results yet.
+> The Observe prototype runs with [Yoster or standalone Docker Compose](docs/observe.md#docker-with-yoster). The live pilot and operator review are pending.
 
 ## Why IRF?
 
@@ -28,9 +28,10 @@ IRF targets self-hosted, local-first operation with GitHub-native review and a p
 - [C1–C3 diagrams](architecture/)
 - [Synthetic payment-retry example](examples/payment-retries.md)
 - [First OpenSpec proposal](openspec/changes/observe-proposal-bound-reviews/proposal.md)
-- [Acceptance matrix](verification/acceptance-matrix.csv) — all cases unrun
+- [Run the Observe pilot](docs/observe.md)
+- [Acceptance matrix](verification/acceptance-matrix.csv) and [verification results](verification/observe-results.md)
 
-IRF Core is designed to be framework-independent TypeScript. The application uses Yappio, MongoDB and React/MUI. Standalone Docker distribution is planned; Yoster is optional. Required Yappio runtime packages are private, with separate redistribution terms pending. Public source builds of the full application are not yet available.
+IRF Core is framework-independent TypeScript. The Observe API and worker use Yappio and MongoDB. Yoster is optional. Both Docker builds and direct Node.js startup require private Yappio package access. A public image is pending redistribution review.
 
 ## Engineering principles
 

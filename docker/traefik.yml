@@ -1,0 +1,13 @@
+# Replace the example hostname in the operator-managed Traefik dynamic directory.
+# The upstream HTTPS ingress terminates TLS before the shared web entry point.
+http:
+  routers:
+    irf-webhook:
+      rule: "Host(`irf.example.com`) && Path(`/irf/webhook`) && Method(`POST`)"
+      entryPoints: [web]
+      service: irf-api
+  services:
+    irf-api:
+      loadBalancer:
+        servers:
+          - url: http://irf-api:4000
