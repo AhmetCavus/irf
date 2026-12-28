@@ -17,7 +17,7 @@ const binding = z.strictObject({
   workflowBlob: z.string().regex(/^[a-f0-9]{40}$/),
 })
 
-// A port, never a URL from a repository or a model response.
+// The operator can select the internal Docker service explicitly. No arbitrary URLs.
 const policySchema = z
   .strictObject({
     repository: z
@@ -32,6 +32,7 @@ const policySchema = z
     mode: z.literal('observe'),
     local: z
       .strictObject({
+        host: z.enum(['127.0.0.1', 'ollama']).optional(),
         port: id.max(65535),
         model: z.string().regex(/^[\w.:-]{1,128}$/),
         timeoutMs: id.max(120000).default(60000),

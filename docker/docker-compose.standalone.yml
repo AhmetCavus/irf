@@ -1,0 +1,28 @@
+# Combine with docker-compose.yml when the shared hosting network is absent.
+services:
+  api:
+    networks: [data]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${IRF_BIND_PORT:-8100}:4000"
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    networks: [data]
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+networks:
+  dev-proxy:
+    external: false
+    name: ${COMPOSE_PROJECT_NAME}_private
+  data:
+    internal: true
+volumes:
+  mongo-data:

@@ -1,0 +1,11 @@
+# Only runtime source and dependency manifests enter the build context.
+**
+!package.json
+!package-lock.json
+!core/*.ts
+!server/package.json
+!server/index.ts
+!server/controllers/*.ts
+!server/models/*.ts
+!server/repositories/*.ts
+!server/services/*.ts

@@ -1,0 +1,41 @@
+id: irf
+name: Intelligent Review Focus
+slug: irf
+type: app
+category: hosted-app
+description: Manual, proposal-bound GitHub reviews in Observe mode.
+composeFile: docker/docker-compose.yml
+composeEnvFile: .env
+services:
+  - name: api
+    containerName: irf-api
+    port: 4000
+    healthUrl: http://irf-api:4000/yappio/health
+healthChecks:
+  - label: IRF API
+    type: http
+    url: http://irf-api:4000/yappio/health
+    expectedStatus: 200
+    timeoutMs: 3000
+actions:
+  start: true
+  stop: true
+  restart: true
+  logs: true
+  delete: false
+yappio:
+  enabled: true
+  serverUrl: http://irf-api:4000
+  managementUrl: http://irf-api:4000
+  admin:
+    enabled: false
+    mode: shared-admin
+  auth:
+    enabled: false
+    rootAccessSupported: false
+    rootResetSupported: false
+database:
+  type: mongodb
+  name: irf_observe
+  connectionRef: shared-mongo
+tags: [yappio, github, openspec]

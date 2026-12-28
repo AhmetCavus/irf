@@ -11,11 +11,15 @@ import { webhook } from './services/webhook.ts'
 
 function required(name: string) {
   const value = process.env[name]
-  if (!value) throw new Error('Missing configuration')
+  if (!value?.trim()) {
+    console.error(`Missing configuration: ${name}`)
+    throw new Error('Missing configuration')
+  }
   return value
 }
 
 async function start() {
+  for (const name of ['DB_URI', 'JWT_SECRET', 'INITIAL_ADMIN_PASS']) required(name)
   const loadPolicy = () => parsePolicy(JSON.parse(readFileSync(required('IRF_POLICY_FILE'), 'utf8')))
   const initial = loadPolicy()
   function policy() {
@@ -33,7 +37,14 @@ async function start() {
   }
   const secret = required('IRF_WEBHOOK_SECRET')
   const privateKey = readFileSync(required('IRF_PRIVATE_KEY_FILE'), 'utf8')
-  const app = new Yappio()
+  const app = new Yappio({
+    platform: {
+      enabled: true,
+      appId: 'irf',
+      appName: 'Intelligent Review Focus',
+      authAdmin: { enabled: false, rootAccessSupported: false, rootResetSupported: false },
+    },
+  })
   let controller: ReturnType<typeof webhookController> | undefined
   app.use((server) => {
     server.use(

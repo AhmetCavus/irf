@@ -40,3 +40,11 @@ The [local comparison](pilot-scorecard.md#compare-a-blind-assessment-with-one-pu
 Both TypeScript checks and 27 fixture tests passed. A controlled three-label test identified one line highlight, one selected file without a matching anchor and one file outside focus. A one-file test separated visibility from highlighting. The isolated MongoDB 7 test recovered the comparison data without the original path or source canary.
 
 These are synthetic observations. Independent human misses remain unmeasured. Live GitHub replay, conflicting revisions and outage recovery on a disposable installation remain open under 4.3. No operator decision has been recorded.
+
+## 23 December follow-up · Docker hosting
+
+Partial delivery for tasks 1.1, 1.2, 3.1 and 3.4 of `observe-proposal-bound-reviews`. The operator can select the internal Ollama service for Docker deployments. Loopback remains the default. The local-only requirement is unchanged.
+
+Yoster's manifest discovery recognized IRF, its internal health URL and the shared MongoDB reference. Both Compose configurations resolved. An isolated Docker build and startup with MongoDB 7 and synthetic configuration returned healthy status for IRF. The webhook returned 401 for a bad signature and 204 for a signed ping. The local adapter reached a stub using the private Docker alias `ollama`. Both TypeScript checks, 28 tests and the loopback integration passed.
+
+The test did not use live GitHub, shared MongoDB, the real model or public ingress. Tasks 4.2 through 4.4 remain open.

@@ -62,7 +62,7 @@ export function history(
       head: inventory.files[index].status === 'removed' ? null : pathHash(index, 'head'),
     })),
     gaps: report.gaps.length,
-    route: analysis.bytes ? 'loopback' : 'none',
+    route: !analysis.bytes ? 'none' : policy.local?.host === 'ollama' ? 'ollama' : 'loopback',
     model: policy.local?.model,
     requestBytes: analysis.bytes,
     queueMs: started - job.requestedAt,

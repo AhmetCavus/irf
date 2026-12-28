@@ -1,0 +1,59 @@
+name: irf
+services:
+  api:
+    container_name: irf-api
+    build:
+      context: ..
+      dockerfile: docker/server.Dockerfile
+      extra_hosts:
+        - host.docker.internal:host-gateway
+      secrets: [npmrc]
+    init: true
+    restart: unless-stopped
+    # Read credentials from IRF's own file, even when Yoster has the same variable names.
+    env_file: [../.env]
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DB_ENGINE: mongodb
+      DB_URI: ${DB_URI_DOCKER:?Set DB_URI_DOCKER in the IRF .env}
+      ENABLE_WEBSOCKET: "false"
+      IRF_POLICY_FILE: /run/irf/observe.json
+      IRF_PRIVATE_KEY_FILE: /run/irf/github-app.pem
+    volumes:
+      - type: bind
+        source: ${IRF_POLICY_FILE:?Set IRF_POLICY_FILE to the absolute policy path}
+        target: /run/irf/observe.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${IRF_PRIVATE_KEY_FILE:?Set IRF_PRIVATE_KEY_FILE to the absolute PEM path}
+        target: /run/irf/github-app.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    expose: ["4000"]
+    networks: [dev-proxy]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:4000/yappio/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      traefik.enable: "false"
+
+networks:
+  dev-proxy:
+    external: true
+
+secrets:
+  npmrc:
+    file: ${IRF_NPMRC_FILE:-./registry.npmrc.example}
