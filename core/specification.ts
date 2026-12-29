@@ -231,6 +231,22 @@ export function resolve(body: string, base: Documents, head: Documents, policy: 
 }
 export type Intent = ReturnType<typeof resolve>
 
+// When the entire requirement pair is too large, retain changed scenarios
+// together, including the previous text for a replacement or a removal.
+export function changedScenarios(before = '', after = '') {
+  const blocks = (text: string) =>
+    text
+      .split(/(?=^#### Scenario:)/m)
+      .filter((s) => s.startsWith('#### Scenario:'))
+      .map((s) => s.trim())
+  const prior = new Set(blocks(before))
+  const next = new Set(blocks(after))
+  return {
+    removed: [...prior].filter((item) => !next.has(item)),
+    added: [...next].filter((item) => !prior.has(item)),
+  }
+}
+
 export function evolution({ baseline, candidate }: Intent) {
   const keys = new Set([...baseline.requirements.keys(), ...candidate.requirements.keys()])
   const changes = []

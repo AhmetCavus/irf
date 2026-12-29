@@ -60,7 +60,9 @@ The connection name is the only setting the administrator needs in IRF. Keys and
 
 ## Read a review
 
-A manual review compares the selected proposal with the changed implementation. It calls out one decision to explore, a concrete check, consequential risks and any specific strength the reviewer can support. Open **Review details** for the selected task, code references, scope, limitations and CI evidence. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
+A manual review compares the selected proposal with the changed implementation. It calls out one decision to explore, a concrete check, consequential risks and any specific strength the reviewer can support. When a large requirement cannot fit, IRF can compare its changed scenarios with the implementation and tests. The question, observation and suggested check cover only that part of the change. IRF withholds the score when analysis is incomplete.
+
+The whole comment fits within 2,000 characters, including **Review details**. Open those details for scope, material warnings and coverage limits. IRF keeps the complete inventory and CI evaluation internally. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
 
 Comment `/irf review` on a ready PR. IRF reads the PR description first. If it contains no declaration fields, IRF looks for tasks that changed from unchecked to checked in a single active OpenSpec change. It verifies the transition against the diff and both revisions. Earlier completions are excluded. The report names the detected checklist and tasks and treats the review as partial. Checking a task supplies scope only and proves nothing about the implementation.
 

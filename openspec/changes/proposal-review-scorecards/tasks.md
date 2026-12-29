@@ -11,3 +11,8 @@
 
 - [x] 3.1 Keep the declared tasks and a labeled objective excerpt when the proposal exceeds the request budget. Preserve implementation and test patches where possible, explain withheld results and verify with a bounded replay.
 - [x] 3.2 Prefer the PR declaration. Without one, detect one active proposal from complete checkbox changes, label the source and reject ambiguous or partial references. Test manual review and replay the real request without publishing.
+
+## 4. Focused reviews
+
+- [x] 4.1 Prioritize changed acceptance scenarios, implementation and tests. Reserve valid citation choices within the request budget and verify an assessment on a large diff.
+- [x] 4.2 Bound the entire comment to 2,000 characters, omit routine inventories and keep only decisive feedback, essential evidence, risk warnings, limits and full-diff access. Test deployment without updating GitHub comments.

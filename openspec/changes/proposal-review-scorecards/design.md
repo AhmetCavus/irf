@@ -24,3 +24,9 @@ A large proposal was discarded even though its objective and the declared tasks 
 ## Scope precedence
 
 The operator requested automatic discovery after a PR with three explicit checkbox transitions produced a review with zero tasks. In Observe, an unambiguous change to the task checklist can supply advisory scope without modifying the PR. A declaration in the description always wins. Partial or invalid declarations require repair. Only accept one active proposal, a complete task diff and unique, newly checked tasks that match the head snapshot. Treat this as a partial review. Do not infer completion, acceptance evidence or new trust from a checked box.
+
+## Focused reviews
+
+One report spent over 54,000 characters on unlinked CI criteria and lost its comparison to an unsupported citation. The operator requested concise output even when expanded. Keep the complete inventory, policy evaluation and evidence in the review pipeline. Replace exhaustive GitHub lists with a bounded summary and direct links. Prioritize specific changed scenarios over arbitrary standing criteria in reduced context. Validate every selected anchor and leave unsupported assessments unscored.
+
+The private reviewer sometimes combined the question from one example with a check from another. For an oversized requirement with new examples, send one intact scenario that fits, preferring failure, recovery and privacy language. Keep prior and replacement scenarios together for revisions. This English-language heuristic only orders context. It cannot change evidence or determine that a defect exists. The reviewer must select a supplied scenario, task and changed line. For ordinary reviews ask for the consequence of a finding, such as a wrong result or a broken workflow, instead of asking the model to assign an abstract severity.

@@ -37,6 +37,15 @@ IRF SHALL use illustrated feedback with text equivalents on GitHub and an expand
 - **WHEN** the reviewer opens a scored revision in the private workspace
 - **THEN** the score, breakdown, progress, evidence limits and report links are usable without animation
 
+### Requirement: Concise GitHub publication
+
+IRF SHALL limit a complete comment, including collapsed content, to 2,000 characters. It SHALL preserve a full-diff link, material warnings and incomplete status. IRF SHALL retain full inventory and evidence for deterministic evaluation while omitting exhaustive file, deferred task and unmapped criterion lists from GitHub.
+
+#### Scenario: An oversized specification obscures the review
+
+- **WHEN** a scoped PR changes scenarios in a large specification with hundreds of unmapped checks
+- **THEN** IRF prioritizes the changed scenarios and reports the decisive outcome or limitation without listing the unrelated criteria
+
 ## MODIFIED Requirements
 
 ### Requirement: Explicit intent and scope
@@ -61,9 +70,28 @@ IRF SHALL prioritize the issuer's explicit PR declaration. If no declaration fie
 #### Scenario: Partial work has declared boundaries
 
 - **WHEN** tasks 1.1 and 1.2 are declared and task 1.3 is deferred
-- **THEN** IRF checks applicable criteria and standing constraints, preserves out-of-scope warnings and displays task 1.3 as deferred
+- **THEN** IRF checks applicable criteria and standing constraints, preserves out-of-scope warnings and excludes task 1.3 from this review without listing deferred tasks
 
 #### Scenario: Final validation is outside the pilot
 
 - **WHEN** the issuer marks a PR as final
 - **THEN** IRF labels proposal-wide verification pending and does not declare the proposal complete
+
+### Requirement: Grounded review focus
+
+IRF SHALL provide a short account of observed behaviour and impact, coverage limits and full-diff access while keeping a complete inventory internally. IRF SHALL preserve mandatory items and bypass focus selection when one file changes.
+
+#### Scenario: A single critical file changes
+
+- **WHEN** only one protected persistence file changes
+- **THEN** the entire change remains accessible without selection and the report retains the critical flag, recap and evidence
+
+#### Scenario: A failure path spans files
+
+- **WHEN** a writer changes alongside its failure test and independent supporting edits
+- **THEN** IRF groups the writer and test, explains the failure risk and keeps all remaining paths accessible through the full diff
+
+#### Scenario: Context is insufficient
+
+- **WHEN** a required changed patch is unavailable or model anchors are invalid
+- **THEN** IRF identifies the gap, excludes invented references and marks required analysis incomplete

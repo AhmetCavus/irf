@@ -244,3 +244,22 @@ test('a large proposal retains the objective, scoped tasks and decisive implemen
   assert.equal(review.overview?.anchor.line, 6)
   assert.match(review.gaps.join(' '), /excerpt of the proposal/)
 })
+
+test('the reviewer classifies concrete harm before elevating a finding', async () => {
+  let schema = ''
+  const review = await analyze(policy.local, intent, files, async (_, request) => {
+    schema = JSON.stringify(request.jsonSchema)
+    return {
+      groups: [
+        { ...concern, severity: 'wrong result' },
+        { ...concern, severity: 'no material harm', impact: 'The label is wider.' },
+      ],
+    }
+  })
+  const choices = JSON.parse(schema).properties.groups.items.properties.severity.enum
+  assert.ok(choices.includes('wrong result') && !choices.includes('high'))
+  assert.deepEqual(
+    review.groups.map((g) => g.severity),
+    ['high', 'low'],
+  )
+})
