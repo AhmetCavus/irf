@@ -30,7 +30,13 @@ function Events({ items }: { items: EventRow[] }) {
           <strong>
             {item.name || 'Account'} {item.pr ? '#' + item.pr : ''}
           </strong>
-          <small>{item.kind}</small>
+          <small>
+            {item.stage ?? item.issue ?? item.kind}
+            {item.httpStatus && ' · HTTP ' + item.httpStatus}
+          </small>
+          {item.stage === 'Posting GitHub comment' && [403, 422].includes(item.httpStatus ?? 0) && (
+            <small>Check Pull requests write access on the GitHub App and its installation.</small>
+          )}
         </div>
         <Badge tone={alert ? 'warn' : 'good'}>{item.outcome}</Badge>
         <small>{time(item.at)}</small>
@@ -187,6 +193,8 @@ function Reports({ items }: { items: Report[] }) {
           <small>
             {time(r.at)} · {r.head?.slice(0, 10) || 'Revision unavailable'}
           </small>
+          {r.issue && <small>{r.issue}</small>}
+          {r.attempt !== undefined && <small>Attempts so far · {r.attempt}</small>}
           {r.total !== undefined && (
             <small>
               {r.examined} of {r.total} files examined · {r.gaps} gaps{' '}

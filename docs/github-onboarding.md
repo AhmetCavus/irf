@@ -20,12 +20,16 @@ By default, Docker publishes the managed workspace on host loopback. To allow ot
 
 An existing private HTTPS proxy can set `IRF_ADMIN_ORIGIN` to its exact origin, preserve Host, and forward the setup assets, authentication and callback routes, including `POST /authenticate/refresh` and `POST /authenticate/logout`. Exclude query strings from proxy logs. For direct Node startup, configure the private npm registry for `yappio-client` and build the local UI with `npm ci --prefix admin` and `npm run build --prefix admin`. Docker does this during the build. For direct startup, set `IRF_CONFIGURATION_DIR` to an existing absolute directory outside the checkout with mode 0700 owned by the runtime user. Match the admin origin to your private port.
 
+## Upgrading an existing GitHub App
+
+If Activity shows HTTP 403 while posting a GitHub comment, check **Permissions and events → Repository permissions** on the GitHub App. Set **Pull requests** to **Read and write**. **Issues** needs only **Read**. Save and have the installation owner approve the new permissions. Then use **Refresh access** in IRF. A queued review retries automatically. GitHub grants a broader permission for writing PR comments. IRF requests it on a separate token for the selected repository only when publishing the report. The application never approves or merges.
+
 ## Connect and verify
 
 1. Enter your public webhook URL, for example `https://reviews.example.com/webhook`. Use a dedicated App. **Enabling the first repository sets the URL and signing secret for the entire App.**
 2. Choose one connection method.
    - **Register on GitHub** starts [GitHub's manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest) for a personal account. Name the App, return in the same tab within 15 minutes and sign in if prompted. IRF exchanges the code on the server. If interrupted after registration, import the existing App with a fresh private key.
-   - **Import an existing GitHub App** accepts the App ID and a downloaded private key file. The SHA256 fingerprint cannot replace the PEM. The browser sends the file to the private IRF host. Ensure webhooks are active, select JSON, subscribe to issue comments and pull requests, grant Issues write and grant read access to metadata, contents, pull requests, checks and Actions.
+   - **Import an existing GitHub App** accepts the App ID and a downloaded private key file. The SHA256 fingerprint cannot replace the PEM. The browser sends the file to the private IRF host. Ensure webhooks are active, select JSON, subscribe to issue comments and pull requests, grant Pull requests read and write and grant read access to metadata, contents, issues, checks and Actions.
 3. Open **Install on GitHub**. Grant **Only select repositories** to minimize access, or **All repositories** to include future projects. Approve permissions and choose **Refresh installations**.
 4. Confirm the GitHub account and the human operator’s login. The App owner, installation target and operator may differ. Only the chosen installation supplies the inventory. IRF resolves the numeric identities automatically.
 5. In **Repositories**, select **Enable** on one available project. Review the inherited settings, verify any overrides and choose **Preview and enable**. Confirm after checking the identities, destination and local inference setting. The operator must have write or admin access. No review is requested during setup.

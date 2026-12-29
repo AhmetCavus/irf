@@ -54,7 +54,7 @@ function reviewSession(initial: Policy, privateKey: string, secret: string, poli
       cached = await installation(initial, privateKey)
       expires = Date.now() + 45 * 60000
     }
-    return githubRepository(policy(), cached)
+    return githubRepository(policy(), cached, () => installation(policy(), privateKey, 'publish'))
   }
   const live = {
     async pull(pr: number) {

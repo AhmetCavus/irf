@@ -35,6 +35,10 @@ function verifyAccess(app: { permissions?: object; events?: string[] }) {
   for (const [name, level] of Object.entries(reviewPermissions)) {
     const actual = Object.entries(app.permissions ?? {}).find(([key]) => key === name)?.[1]
     if (actual !== level && actual !== 'write') {
+      if (name === 'pull_requests')
+        throw new SetupError(
+          'Grant Pull requests read and write on the GitHub App, approve the installation update and refresh access.',
+        )
       throw new SetupError(`Grant ${name} ${level} and approve the installation permissions on GitHub.`)
     }
   }

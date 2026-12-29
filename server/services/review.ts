@@ -1,3 +1,4 @@
+import type { ReviewStage } from './activity.ts'
 import { history, type History } from './history.ts'
 import { analyze, type Generate } from '../../core/analysis.ts'
 import { evidence } from '../../core/evidence.ts'
@@ -61,7 +62,8 @@ async function collect(services: Services, job: Job, pull: Pull, policy: Policy)
   return { review, ciDigest: digest(ci), blobs: right.blobs }
 }
 
-async function processJob(services: Services, job: Job) {
+async function processJob(services: Services, job: Job, stage: (value: ReviewStage) => void) {
+  stage('Reading pull request')
   const started = Date.now()
   const { jobs, github, policy } = services
   const live = await github.pull(job.pr)
@@ -83,26 +85,32 @@ async function processJob(services: Services, job: Job) {
   }
   const authorized = async () =>
     job.requestComment !== undefined && github.authorized(job.pr, job.requestComment)
+  stage('Preparing review')
   const collected =
     unchanged && job.state === 'queued' && (await authorized())
       ? await collect(services, job, live, config)
       : null
   const report = collected && compose(collected.review)
+  stage('Finding existing report')
   const id = await github.reportId(job.pr, job.commentId)
   const fresh = async () =>
     collected &&
     digest(await observeRuns(github, live.head, collected.blobs)) === collected.ciDigest &&
     (await authorized()) &&
     (await same())
+  stage('Checking publication access')
   await services.beforePublish?.()
   const publish = Boolean(report && (await fresh()))
   if (!owns(job, await current())) return
+  stage('Posting GitHub comment')
   const commentId = await github.publish(job.pr, id, publish && report ? report.body : refresh)
   if (publish && collected && report) {
     // Reconcile changes between the last read and GitHub's non-transactional write.
+    stage('Checking published revision')
     const stillCurrent = await fresh()
     const row = await current()
     if (stillCurrent && owns(job, row)) {
+      stage('Saving review history')
       await services.record(history(job, collected.review, report, config, commentId, started))
       if (await save({ commentId, state: 'published', publishedDigest: collected.ciDigest, due: nextPoll() }))
         return
@@ -110,6 +118,7 @@ async function processJob(services: Services, job: Job) {
     const latest = await current()
     if (latest?.lease?.token !== job.lease?.token || (latest?.lease?.until ?? 0) <= Date.now()) return
     await services.beforePublish?.()
+    stage('Posting GitHub comment')
     await github.publish(job.pr, commentId, refresh)
   }
   await save({
@@ -125,11 +134,22 @@ type DeferredServices = { jobs: Jobs; prepare: (job: Job) => Promise<Services> }
 export async function work(services: Services | DeferredServices, key: string) {
   const job = await claim(services.jobs, key)
   if (!job) return
+  let stage: ReviewStage = 'Verifying repository access'
   try {
-    await processJob('prepare' in services ? await services.prepare(job) : services, job)
-  } catch {
-    console.error('IRF review pending retry')
-    return 'retry' as const
+    const ready = 'prepare' in services ? await services.prepare(job) : services
+    await processJob(ready, job, (value) => {
+      stage = value
+    })
+  } catch (error) {
+    // Octokit errors may carry headers, request bodies and source. Keep only a valid HTTP error status.
+    const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined
+    const httpStatus =
+      typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599
+        ? status
+        : undefined
+    const failure = { stage, httpStatus }
+    console.error('IRF review pending retry', failure)
+    return failure
   } finally {
     await release(services.jobs, job)
   }

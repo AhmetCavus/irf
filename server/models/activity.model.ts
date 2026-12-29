@@ -10,6 +10,9 @@ export default createCollection<Activity & { key: string; expires: Date }>('IrfA
     at: Provider.Number,
     kind: Provider.String,
     outcome: Provider.String,
+    stage: Provider.String,
+    issue: Provider.String,
+    httpStatus: Provider.Number,
     expires: Provider.Date,
   })
   .withIndexes([

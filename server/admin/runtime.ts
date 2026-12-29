@@ -6,7 +6,7 @@ import { work } from '../services/review.ts'
 import { receive } from '../services/webhook.ts'
 import { managedWebhook, guard, scheduler } from '../services/managed.ts'
 import type { Onboarding } from '../services/onboarding.ts'
-import type { RecordActivity, Outcome } from '../services/activity.ts'
+import type { RecordActivity, Outcome, Activity } from '../services/activity.ts'
 
 export function managedSession(setup: Onboarding, record: RecordActivity) {
   const hook = managedWebhook(
@@ -56,7 +56,7 @@ export function managedSession(setup: Onboarding, record: RecordActivity) {
     if (!key) return false
     const scope = guard(setup, policy)
     const pr = Number(key.split(':')[2])
-    function note(outcome: Outcome) {
+    function note(outcome: Outcome, detail?: Pick<Activity, 'stage' | 'httpStatus' | 'issue'>) {
       void record(
         {
           installation: policy.installationId,
@@ -64,6 +64,7 @@ export function managedSession(setup: Onboarding, record: RecordActivity) {
           pr,
           kind: 'review',
           outcome,
+          ...detail,
           at: Date.now(),
         },
         policy.retentionDays,
@@ -77,7 +78,11 @@ export function managedSession(setup: Onboarding, record: RecordActivity) {
           if (job.state !== 'published') note('started')
           await scope.verify()
           const token = await installation(policy, scope.key())
-          const client = githubRepository(scope.policy(), token)
+          const client = githubRepository(scope.policy(), token, async () => {
+            const writer = await installation(policy, scope.key(), 'publish')
+            scope.policy()
+            return writer
+          })
           return {
             jobs,
             generate,
@@ -95,14 +100,17 @@ export function managedSession(setup: Onboarding, record: RecordActivity) {
             async record(facts) {
               await jobs.record(facts)
               published = false
-              note(facts.gaps || facts.truncated || facts.examined < facts.total ? 'incomplete' : 'published')
+              note(
+                facts.gaps || facts.truncated || facts.examined < facts.total ? 'incomplete' : 'published',
+                { issue: facts.issue },
+              )
             },
           }
         },
       },
       key,
     )
-    if (result) note(result)
+    if (result) note('retry', result)
     else if (published) note('refreshed')
 
     return true

@@ -62,6 +62,7 @@ export function history(
       head: inventory.files[index].status === 'removed' ? null : pathHash(index, 'head'),
     })),
     gaps: report.gaps.length,
+    issue: analysis.issue,
     route: !analysis.bytes
       ? 'none'
       : policy.local?.host === 'agent'

@@ -22,3 +22,8 @@
 
 - [x] 4.1 Exercise desktop and mobile layouts, empty and stale states, denied access, reconnect and a two-repository workflow using synthetic GitHub responses.
 - [x] 4.2 Verify hosted and standalone builds across all three modes. Record migration and rollback checks, test results and outstanding live checks in the operator documentation.
+
+## 5. Managed review recovery
+
+- [x] 5.1 Preserve usable changed lines when specification context exceeds the configured request budget. Disclose every reduction and keep full deterministic coverage independent of the model.
+- [ ] 5.2 Show safe review failure stages and HTTP status in Activity. Verify publication and retry behavior on the pending manual review without weakening the publication guard.

@@ -227,7 +227,10 @@ export function Connection(props: Props & { last?: number }) {
               <dt>Operator</dt>
               <dd>@{account.operator}</dd>
               <dt>Required permissions</dt>
-              <dd>Read contents, pull requests, checks and actions. Write issues.</dd>
+              <dd>
+                Read contents, issues, checks and actions. Write pull request comments with Pull requests read
+                and write access.
+              </dd>
               <dt>Last signed delivery</dt>
               <dd>{last ? time(last) : 'No retained delivery'}</dd>
             </>

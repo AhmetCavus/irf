@@ -1,3 +1,4 @@
+import { analysisIssue } from '../../core/analysis.ts'
 import { randomUUID } from 'node:crypto'
 import events from '../models/activity.model.ts'
 import history from '../models/history.model.ts'
@@ -93,6 +94,7 @@ export async function view(setup: Onboarding, body: unknown) {
         total: f.total,
         examined: f.examined,
         gaps: f.gaps,
+        issue: analysisIssue.safeParse(f.issue).data,
         truncated: f.truncated,
         state: f.gaps || f.examined < f.total || f.truncated ? 'incomplete' : 'published',
       })),

@@ -36,6 +36,7 @@ test('V-14 V-15 outage, bounds, invalid anchors and copied source return no mode
     { anchors: [{ file: 0, side: 'head', line: 4 }] },
     { impact: 'PRIVATE-CANARY-991' },
     { extra: 'secret' },
+    { impact: 'Markup <is rejected>' },
   ]) {
     const invalid = await analyze(policy.local, intent, files, async () => ({
       groups: [{ ...concern, ...change }],
@@ -43,7 +44,10 @@ test('V-14 V-15 outage, bounds, invalid anchors and copied source return no mode
     assert.equal(invalid.groups.length, 0)
     assert.ok(invalid.gaps.length)
   }
-  const valid = await analyze(policy.local, intent, files, async () => ({ groups: [concern] }))
+  const valid = await analyze(policy.local, intent, files, async (_, request) => {
+    assert.doesNotMatch(JSON.stringify(request.jsonSchema), /"pattern"/)
+    return { groups: [concern] }
+  })
   assert.deepEqual(valid.examined, [0])
 })
 
@@ -59,4 +63,69 @@ test('V-07 V-08 one-file bypass and mandatory groups expand beyond budget', () =
   const result = focus(changes, analysis, 1)
   assert.deepEqual(result.related, [[0, 1]])
   assert.deepEqual(result.selected, new Set([0, 1, 3]))
+})
+
+test('oversized standing requirements leave room for changed requirements and usable patches', async () => {
+  const shared = 'openspec/specs/large/spec.md'
+  const baseline = new Map(documents)
+  baseline.set(
+    shared,
+    '## Requirements\n### Requirement: Large\n' + '保護'.repeat(12000) + '\n#### Scenario: Common\nStable',
+  )
+  const candidate = new Map(baseline)
+  const changed = 'openspec/specs/small/spec.md'
+  baseline.set(changed, '## Requirements\n### Requirement: Small\nOld text\n#### Scenario: Test\nCheck it')
+  candidate.set(changed, baseline.get(changed)!.replace('Old text', 'New text'))
+  const large = resolve(body, baseline, candidate, policy)
+  const before = structuredClone(large)
+  const local = { host: 'agent' as const, model: 'test', contextBytes: 32000, timeoutMs: 1000 }
+  const review = await analyze(local, large, files, async (_, request) => {
+    const { inputs, patches } = JSON.parse(request.prompt)
+    const wire = JSON.stringify({
+      messages: [{ role: 'user', content: request.prompt }],
+      instructions: request.instructions,
+      jsonSchema: request.jsonSchema,
+    })
+    assert.ok(Buffer.byteLength(wire) <= local.contextBytes)
+    assert.equal(inputs.proposal, large.candidate.proposal)
+    assert.ok(inputs.tasks.length)
+    assert.match(inputs.baseline[0].text, /Old text/)
+    assert.match(inputs.candidate[0].text, /New text/)
+    assert.equal(patches[0].file, 0)
+    return { groups: [concern] }
+  })
+  assert.deepEqual(review.examined, [0])
+  assert.equal(review.issue, 'Specification context reduced')
+  assert.match(review.gaps.join(' '), /baseline and .* candidate requirements/)
+  assert.deepEqual(large, before)
+})
+
+test('an oversized proposal, escaped text and a huge patch cannot crowd out a smaller patch', async () => {
+  const large = structuredClone(intent)
+  large.candidate.proposal = '大"'.repeat(20000)
+  large.criteria = ['\\'.repeat(40000)]
+  const changes = inventory(
+    [
+      { ...files.files[0], patch: '@@ -0,0 +2 @@\n+' + 'x'.repeat(40000) },
+      { ...files.files[0], path: 'other.ts' },
+    ],
+    2,
+    policy,
+  )
+  const review = await analyze(
+    { ...policy.local!, contextBytes: 6000 },
+    large,
+    changes,
+    async (_, request) => {
+      assert.ok(Buffer.byteLength(JSON.stringify(request)) <= 6000)
+      assert.deepEqual(
+        JSON.parse(request.prompt).patches.map((p: { file: number }) => p.file),
+        [1],
+      )
+      return { groups: [{ ...concern, anchors: [{ file: 1, side: 'head', line: 2 }] }] }
+    },
+  )
+  assert.deepEqual(review.examined, [1])
+  assert.match(review.gaps.join(' '), /Proposal omitted/)
+  assert.match(review.gaps.join(' '), /Outside local budget writer.ts/)
 })

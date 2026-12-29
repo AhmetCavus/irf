@@ -1,11 +1,11 @@
 # Account administration verification
 
-This is the final implementation of [account-based-admin-frontend](../openspec/changes/account-based-admin-frontend/proposal.md), tasks 1.1–1.4, 2.1–2.3, 3.1–3.4 and 4.1–4.2. The previous single-selection limit prevented an operator from managing a second project. The new boundary is one verified installation with explicit per-repository review controls. The App owner and human operator may be different people.
+This covers [account-based-admin-frontend](../openspec/changes/account-based-admin-frontend/proposal.md), tasks 1.1–1.4, 2.1–2.3, 3.1–3.4 4.1–4.2 and 5.1. Task 5.2 is partial pending live publication. The previous single-selection limit prevented an operator from managing a second project. The new boundary is one verified installation with explicit per-repository review controls. The App owner and human operator may be different people.
 
 ## Automated checks
 
 - `npm run check`, `npm run check:host`, `npm run check --prefix admin` and `npm run build --prefix admin` passed. Install the root and admin dependencies first. The host and admin builds need the private registry for Yappio and its browser client.
-- `npm test` passed 58 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
+- `npm test` passed 61 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
 - `openspec validate --all --strict` passed the change and both existing specifications.
 
 ## Disposable deployment exercise
@@ -32,6 +32,12 @@ On the managed host, loopback login, reload, cookie rotation and two-tab sign-ou
 - Yoster's app connection service recognized the optional IRF settings file on the Compose `api` service. `node server/agent.integration.ts` exercised `yappio-ai` against a synthetic agent. It checked the selected connection, structured streaming, credential handling, private destination checks, size limits, timeout, redirect rejection and incomplete output. `node verification/local.integration.ts` passed the compatibility checks.
 - A disposable browser saved an arbitrarily named connection as the account default, signed back in and verified the selection persisted. No live agent was selected. A real review against an operator-approved agent remains to be verified.
 - A separate managed deployment retained its saved GitHub account with reviews paused. Both loopback and the selected private LAN address served sign-in. A browser reached the dashboard and agent selector over the LAN address. Anonymous and wrong-origin API requests returned 403. The dedicated port rejected unrelated routes, the public setup path returned 404 and a separate Docker network namespace reached the login page. Access from the operator's dev machine remains unverified.
+
+## Managed review recovery
+
+- **5.1** A read-only check on a real review with 68,138 bytes of specification input produced a 31,598-byte agent request within the 32,000-byte limit. It retained 45 of 45 criteria and 9 of 10 usable patches across 14 changed files. Unchanged requirement bodies were omitted from the agent request. The check used a stub for generation. The selected live agent separately returned a validated group on a synthetic two-line change. The schema omits a JavaScript-specific Unicode pattern that failed on the local backend. IRF still applies it to incoming prose.
+- **5.2** A live retry recorded HTTP 403 while posting a GitHub comment. The installation granted Issues write and Pull requests read. The new build checks for Pull requests write before reviewing, scopes read and publish tokens separately and retains the pending request while access is blocked. The browser displayed the installation warning, stage, status and pending PR. Successful publication with the new grant still requires installation owner approval and verification.
+- A disposable two-repository run used 70 KB of standing specification text, a synthetic structured agent, duplicate deliveries and a simulated HTTP 403 on each first publication. Each repository published one mock report on retry. Activity showed the failure stage and HTTP status without the canary error payload. Reviews showed the reduced context warning on both reports.
 
 ## Migration and remaining checks
 

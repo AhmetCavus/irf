@@ -460,3 +460,27 @@ test('one-file visibility is distinct from a highlight and truncated reports are
   }
   assert.throws(() => compareFocus(input, { ...facts, focusPaths: undefined }))
 })
+
+test('publication retries report a bounded stage and status without GitHub error text', async () => {
+  const { services, job, send } = pilot()
+  await send()
+  services.github.publish = async () => {
+    throw Object.assign(new Error('PRIVATE-CANARY'), { status: 403, request: { body: 'secret' } })
+  }
+  const failure = await work(services, job().key)
+  assert.deepEqual(failure, { stage: 'Posting GitHub comment', httpStatus: 403 })
+  assert.equal(job().state, 'queued')
+  assert.equal(job().lease, undefined)
+  const other = pilot()
+  await other.send()
+  const failed = await work(
+    {
+      jobs: other.jobs,
+      async prepare() {
+        throw { status: 'PRIVATE-CANARY' }
+      },
+    },
+    other.job().key,
+  )
+  assert.deepEqual(failed, { stage: 'Verifying repository access', httpStatus: undefined })
+})

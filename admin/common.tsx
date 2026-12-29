@@ -22,6 +22,7 @@ export type Report = {
   examined?: number
   gaps?: number
   truncated?: boolean
+  issue?: Activity['issue']
   attempt?: number
 }
 export type View<T = EventRow> = {

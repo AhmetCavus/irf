@@ -1,12 +1,27 @@
+import { analysisIssue } from '../../core/analysis.ts'
 import { z } from 'zod'
 const id = z.int().positive()
 export const category = z.enum(['connection', 'configuration', 'delivery', 'review'])
+const reviewStage = z.enum([
+  'Verifying repository access',
+  'Reading pull request',
+  'Preparing review',
+  'Finding existing report',
+  'Checking publication access',
+  'Posting GitHub comment',
+  'Checking published revision',
+  'Saving review history',
+])
+export type ReviewStage = z.infer<typeof reviewStage>
 export const activity = z.object({
   installation: id,
   repository: id.optional(),
   pr: id.optional(),
   at: z.int().nonnegative(),
   kind: category,
+  stage: reviewStage.optional(),
+  issue: analysisIssue.optional(),
+  httpStatus: z.int().min(400).max(599).optional(),
   outcome: z.enum([
     'connected',
     'enabled',

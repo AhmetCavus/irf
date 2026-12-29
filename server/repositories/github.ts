@@ -5,13 +5,17 @@ import { createAppAuth } from '@octokit/auth-app'
 import type { Policy } from '../../core/policy.ts'
 import type { Pull } from '../services/jobs.ts'
 
-export const reviewPermissions = {
+const readPermissions = {
   contents: 'read',
   pull_requests: 'read',
-  issues: 'write',
+  issues: 'read',
   actions: 'read',
   checks: 'read',
 } as const
+
+// GitHub checks the target resource for PR comments. Only the publisher needs write access.
+const commentPermissions = { pull_requests: 'write' } as const
+export const reviewPermissions = { ...readPermissions, ...commentPermissions }
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} }
 
@@ -26,18 +30,19 @@ export function appAuth(appId: number, privateKey: string) {
 export async function installation(
   policy: Pick<Policy, 'appId' | 'repositoryId' | 'installationId'>,
   privateKey: string,
+  purpose: 'read' | 'publish' = 'read',
 ) {
   const auth = appAuth(policy.appId, privateKey)
   const { token } = await auth({
     type: 'installation',
     installationId: policy.installationId,
     repositoryIds: [policy.repositoryId],
-    permissions: reviewPermissions,
+    permissions: purpose === 'publish' ? commentPermissions : readPermissions,
   })
   return githubClient(token)
 }
 
-export function githubRepository(policy: Policy, api: Octokit) {
+export function githubRepository(policy: Policy, api: Octokit, publisher?: () => Promise<Octokit>) {
   const [owner, repo] = policy.repository.split('/')
   const scope = { owner, repo }
   return {
@@ -58,9 +63,11 @@ export function githubRepository(policy: Policy, api: Octokit) {
       return (ours.find((c) => c.id === stored) ?? ours[0])?.id
     },
     async publish(pr: number, id: number | undefined, body: string) {
+      if (!publisher) throw new Error('No report publisher configured')
+      const writer = await publisher()
       const result = id
-        ? await api.issues.updateComment({ ...scope, comment_id: id, body })
-        : await api.issues.createComment({ ...scope, issue_number: pr, body })
+        ? await writer.issues.updateComment({ ...scope, comment_id: id, body })
+        : await writer.issues.createComment({ ...scope, issue_number: pr, body })
       return result.data.id
     },
     async runs(head: string, blobs: Map<string, string>) {

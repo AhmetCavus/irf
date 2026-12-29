@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
+import { installation } from '../server/repositories/github.ts'
 import { githubSetup, SetupError } from '../server/repositories/github-app.ts'
 import { setupStore } from '../server/repositories/setup-store.ts'
 import { onboarding } from '../server/services/onboarding.ts'
@@ -116,10 +117,10 @@ test('manifest state is bound to the admin, expires and cannot be replayed', asy
     assert.deepEqual(result.manifest.default_events, ['issue_comment', 'pull_request'])
     assert.deepEqual(result.manifest.default_permissions, {
       contents: 'read',
-      pull_requests: 'read',
+      pull_requests: 'write',
       checks: 'read',
       actions: 'read',
-      issues: 'write',
+      issues: 'read',
     })
     return { action: 'exchange', state: result.state, code: 'code-canary' }
   }
@@ -244,8 +245,11 @@ test('missing permission or subscription blocks GitHub verification', async (t) 
     permissions: { contents: 'read', pull_requests: 'read', issues: 'read', actions: 'read', checks: 'read' },
   }
   t.mock.method(globalThis, 'fetch', async () => Response.json(app))
-  await assert.rejects(githubSetup.resolve(credentials, 'sample/app', 'human', target), /issues write/)
-  app.permissions.issues = 'write'
+  await assert.rejects(
+    githubSetup.resolve(credentials, 'sample/app', 'human', target),
+    /Pull requests read and write/,
+  )
+  app.permissions.pull_requests = 'write'
   await assert.rejects(githubSetup.resolve(credentials, 'sample/app', 'human', target), /issue_comment/)
 })
 
@@ -286,8 +290,8 @@ test('GitHub discovery uses metadata and narrows review access to the selected r
     events: ['pull_request', 'issue_comment'],
     permissions: {
       contents: 'read',
-      pull_requests: 'read',
-      issues: 'write',
+      pull_requests: 'write',
+      issues: 'read',
       actions: 'read',
       checks: 'read',
     },
@@ -341,8 +345,19 @@ test('GitHub discovery uses metadata and narrows review access to the selected r
   await assert.rejects(githubSetup.repositories(credentials, target), /Incomplete/)
   install.repository_selection = 'all'
   assert.deepEqual(await githubSetup.resolve(credentials, 'sample/app', 'human', target), ids)
+  install.permissions = { ...app.permissions, pull_requests: 'read' }
+  await assert.rejects(
+    githubSetup.resolve(credentials, 'sample/app', 'human', target),
+    /approve the installation update/,
+  )
+  install.permissions = app.permissions
   assert.deepEqual(grants[0], { permissions: { metadata: 'read' } })
-  assert.deepEqual(grants.at(-1), { repository_ids: [20], permissions: app.permissions })
+  assert.deepEqual(grants.at(-1), {
+    repository_ids: [20],
+    permissions: { ...app.permissions, pull_requests: 'read' },
+  })
+  await installation(ids, credentials.privateKey, 'publish')
+  assert.deepEqual(grants.at(-1), { repository_ids: [20], permissions: { pull_requests: 'write' } })
   access.permission = 'read'
   await assert.rejects(githubSetup.resolve(credentials, 'sample/app', 'human', target), /write or admin/)
 })

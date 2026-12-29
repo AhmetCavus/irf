@@ -44,3 +44,9 @@ An all-repository grant increases the accessible metadata surface. The explicit 
 ## Migration and rollback
 
 Read the previous format and verify the installation target against GitHub before committing the new version. Preserve the existing repository's effective policy as explicit overrides and its enabled or paused intent. Leave unconfigured and imported-only connections pending. If verification fails, keep the old configuration intact and reviews off. Save an owner-only backup and replace the file atomically. For rollback, pause the account, stop the instance, restore the previous configuration with the previous image and verify access before resuming. No deletion of jobs or history is required.
+
+### Managed review recovery
+
+A live review exposed two gaps in tasks 2.2, 3.1 and 3.4. Repeated requirements could consume the entire model budget, and retries hid the failing operation. Preserve the configured limit and full inventory, prioritize changed lines and relevant intent in the bounded request, and mark omitted context as incomplete. Persist only allowlisted diagnostic categories and validated HTTP status codes. Keep manual authorization, revision checks and the single report per PR unchanged.
+
+GitHub refused publication on a pull request with HTTP 403 under the previous Issues write grant. Use Pull requests write for report comments and reduce Issues to read. Require installation owner approval, keep all reads on a read-only token, and issue a separate single-repository publication token only at the comment write. This grants no new IRF action or merge authority.
