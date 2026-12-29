@@ -27,22 +27,31 @@ const inv = inventory(
 )
 const proposal = {
   reference: '1.2',
-  rating: 'strong',
-  shortfall: '',
+  anchor: '0:head:2',
+  met: ['objective', 'tasks', 'requirements', 'scope'],
+  deductions: [],
   reason: 'The change fulfills the promised retry behavior.',
 }
 const primary = {
-  rating: 'sound',
-  shortfall: '',
+  met: ['correctness', 'integrity', 'edgeCases', 'regressions'],
+  deductions: [],
   recap: 'Customers can retry interrupted payments safely.',
   anchor: '0:head:2',
   why: 'Saving the original payment key prevents duplicate charges.',
   reason: 'After a timeout, retries send the same payment key.',
 }
 const design = {
-  rating: 'mixed',
+  anchor: '0:head:2',
+  met: ['boundaries', 'consistency', 'maintainability'],
   reason: 'Payments use one writer.',
-  shortfall: 'Retries bypass its queue.',
+  deductions: [
+    {
+      criterion: 'dependencies',
+      anchor: '0:head:2',
+      impact: 'Retries bypass its queue.',
+      fix: 'Send retries through the writer.',
+    },
+  ],
   reference: '1',
 }
 const local = { host: 'agent' as const, model: 'test', contextBytes: 32000, timeoutMs: 1000 }
@@ -92,7 +101,13 @@ async function sample(
 
 test('a clean review identifies the decisive implementation separately from the test, with a scoped score', async () => {
   const { review, requests, stages, report } = await sample()
-  assert.deepEqual(stages, ['Reviewing changes', 'Business logic', 'Proposal match', 'Architecture match'])
+  assert.deepEqual(stages, [
+    'Reviewing changes',
+    'Business logic',
+    'Proposal match',
+    'Architecture match',
+    'Architecture match',
+  ])
   assert.ok(requests.every((input) => Buffer.byteLength(input) <= local.contextBytes))
   assert.deepEqual(JSON.parse(requests[1]).jsonSchema.properties.anchor.enum, ['0:head:2'])
   assert.match(requests[3], /single writer/)
@@ -101,13 +116,13 @@ test('a clean review identifies the decisive implementation separately from the 
   assert.match(visible, /Start here.*pay.ts:2.*blob\/a{40}\/src\/pay.ts#L2/)
   assert.match(visible, /original payment key prevents duplicate charges/)
   assert.match(visible, /Why this score\?/)
-  assert.match(visible, /Proposal match.*40%.*Task 1.2.*promised retry behavior/)
-  assert.match(visible, /Business logic.*35%.*After a timeout, retries send the same payment key/)
-  assert.match(visible, /Architecture match.*25%.*Retries bypass its queue/)
-  assert.equal(report.score?.total, 79)
-  assert.match(visible, /100.*Strong.*Proposal match/)
-  assert.match(visible, /75.*Sound.*Business logic/)
-  assert.match(visible, /50.*Mixed.*Architecture match/)
+  assert.match(visible, /Proposal match.*Task 1.2.*promised retry behavior/)
+  assert.match(visible, /Business logic.*After a timeout, retries send the same payment key/)
+  assert.match(visible, /Architecture match.*Retries bypass its queue/)
+  assert.equal(report.score?.total, 93)
+  assert.match(visible, /40\/40.*Proposal match/)
+  assert.match(visible, /35\/35.*Business logic/)
+  assert.match(visible, /18\/25.*Architecture match/)
   assert.ok(report.body.length <= 2000)
   assert.doesNotMatch(visible, /pay.test.ts|persistIdempotencyKey/)
   const stored = history(
@@ -128,7 +143,7 @@ test('a clean review identifies the decisive implementation separately from the 
     1,
     1,
   )
-  assert.equal(stored.score?.version, 2)
+  assert.equal(stored.score?.version, 3)
   assert.doesNotMatch(
     JSON.stringify(stored),
     /Customers can|Saving the|same payment key|Retries bypass|single writer|pay.ts|persistIdempotencyKey/,
@@ -147,8 +162,8 @@ test('tests, imports, missing lines, metadata and copied identifiers cannot beco
     const { report } = await sample(bad)
     assert.doesNotMatch(report.body, /Start here|persistIdempotencyKey/)
     assert.equal(report.score?.values.reliability, null)
-    assert.equal(report.score?.adjustment?.missingWeight, 35)
-    assert.equal(report.score?.total, 53)
+    assert.equal(report.score?.possible, 65)
+    assert.equal(report.score?.total, 89)
     assert.match(report.body, /Full diff/)
   }
 })
@@ -156,7 +171,7 @@ test('tests, imports, missing lines, metadata and copied identifiers cannot beco
 test('unavailable target evidence stays unrated and never shares deltas with a different rubric', async () => {
   const { review, report } = await sample({}, new Map())
   assert.equal(report.score?.values.engineering, null)
-  assert.equal(report.score?.total, 88)
+  assert.equal(report.score?.total, 100)
   assert.match(report.body, /Unrated.*Architecture match.*No applicable target evidence/)
   const rated = await sample()
   assert.notEqual(scoreBasis(review, policy), scoreBasis(rated.review, policy))
@@ -169,7 +184,7 @@ test('unavailable target evidence stays unrated and never shares deltas with a d
     null,
   )
   review.analysis.examined = [0]
-  assert.equal(compose(review).score?.total, 29)
+  assert.equal(compose(review).score?.total, 100)
 })
 
 test('architectural sources are selected from the pinned tree and stay relevant to changed code', () => {
@@ -244,17 +259,17 @@ test('removed logic links to the prior path on the merge base and a changed revi
   )
 })
 
-test('images are neutral, missing text reduces coverage and failed synthesis reduces the score', async () => {
+test('images are neutral, missing text and failed synthesis affect coverage independently', async () => {
   const { review } = await sample()
   const withFile = (path: string) =>
     inventory([...inv.files, { path, status: 'added', changes: 0 }], 4, policy)
   const result = compose({ ...review, inventory: withFile('sample.png') })
   assert.equal(result.score?.limited, true)
   assert.match(result.body, /3 of 3 available text patches across 4 files/)
-  assert.equal(compose({ ...review, inventory: withFile('sample.ts') }).score?.total, 59)
+  assert.equal(compose({ ...review, inventory: withFile('sample.ts') }).score?.total, 93)
   review.analysis.issue = 'Cross-file assessment unavailable'
-  assert.equal(compose(review).score?.total, 71)
-  assert.match(compose(review).body, /79 × 90% for incomplete comparison = 71/)
+  assert.equal(compose(review).score?.total, 93)
+  assert.match(compose(review).body, /93 of 100 assessed points earned/)
 })
 
 test('the recap favors a selection handler over markup, independent of the combined assessment', async () => {
@@ -295,19 +310,22 @@ test('the recap favors a selection handler over markup, independent of the combi
   const result = compose({ ...review, analysis, inventory: ui })
   assert.match(result.body, /Start here.*selection.tsx:14/)
   assert.match(result.body, /could not verify the combined result/)
-  assert.equal(result.score?.total, 32)
+  assert.equal(result.score?.total, 100)
   assert.doesNotMatch(result.body, /Score withheld/)
 })
 
-test('missing proposal support reduces the total but preserves independent ratings and critical evidence', async () => {
+test('missing proposal support preserves independent ratings and critical evidence', async () => {
   const { review } = await sample()
   const { analysis } = review
   assert.ok(analysis.card)
   analysis.card.proposal = undefined
   const report = compose(review)
-  assert.equal(report.score?.total, 39)
-  assert.match(report.body, /39\/100 · Partial/)
-  assert.match(report.body, /Unrated.*Proposal match[\s\S]*75.*Business logic[\s\S]*50.*Architecture match/)
+  assert.equal(report.score?.total, 88)
+  assert.match(report.body, /88\/100 · Partial/)
+  assert.match(
+    report.body,
+    /Unrated.*Proposal match[\s\S]*35\/35.*Business logic[\s\S]*18\/25.*Architecture match/,
+  )
   analysis.groups = [
     {
       severity: 'high',
@@ -318,7 +336,7 @@ test('missing proposal support reduces the total but preserves independent ratin
     },
   ]
   const risk = compose(review)
-  assert.match(risk.body, /Unrated.*Proposal match[\s\S]*50.*Capped.*Business logic.*risk caps/)
+  assert.match(risk.body, /Unrated.*Proposal match[\s\S]*35\/35.*Business logic/)
   assert.match(risk.body, /Start here.*pay.ts:2/)
   assert.match(risk.body, /retry can charge the customer twice/i)
   assert.match(risk.body, /pay.test.ts:7/)
@@ -331,7 +349,7 @@ test('process descriptions and unsupported tasks cannot justify a proposal grade
   ]) {
     const { report } = await sample({}, target, design, match)
     assert.equal(report.score?.values.delivery, null)
-    assert.equal(report.score?.total, 39)
+    assert.equal(report.score?.total, 88)
     assert.doesNotMatch(report.body, /patch set|Task 1.3/)
     assert.match(report.body, /Unrated.*Proposal match.*No supported task/)
   }
@@ -389,12 +407,13 @@ test('a transient outage recovers without penalty and a persistent outage in one
       'Business logic',
       'Proposal match',
       'Architecture match',
+      'Architecture match',
     ])
     const { review } = await sample()
     const result = compose({ ...review, analysis, gaps: ['CI observations unavailable'] })
-    assert.equal(result.score?.total, persistent ? 53 : 79)
-    assert.equal(result.score?.adjustment?.missingWeight, persistent ? 35 : undefined)
-    assert.equal(result.score?.values.reliability, persistent ? null : 75)
+    assert.equal(result.score?.total, persistent ? 89 : 93)
+    assert.equal(result.score?.possible, persistent ? 65 : 100)
+    assert.equal(result.score?.values.reliability, persistent ? null : 100)
     assert.doesNotMatch(result.body, /private error/)
   }
 })
@@ -433,7 +452,7 @@ test('failed implementation fallback omits process-only feedback and cannot earn
   review.analysis.issue = 'Incomplete review passes'
   review.analysis.gaps = ['Implementation unavailable']
   const result = compose(review, 9)
-  assert.equal(result.score?.total, 53)
+  assert.equal(result.score?.total, 93)
   assert.doesNotMatch(result.body, /Does my review|Compare the spec|Level up/)
   const stored = history(
     {
@@ -454,7 +473,7 @@ test('failed implementation fallback omits process-only feedback and cannot earn
     1,
   )
   assert.equal(stored.scoreBasis, undefined)
-  assert.equal(stored.score?.adjustment?.reviewed, 2)
+  assert.equal(stored.examined, 2)
   review.analysis.card = null
   assert.doesNotMatch(compose(review).body, /Does my review|Compare the spec|no high-impact/)
 })
@@ -505,63 +524,84 @@ test('an oversized implementation keeps only real changed lines in its limited s
   assert.ok(analysis.card.limited)
   const { review } = await sample()
   const result = compose({ ...review, analysis, inventory: big })
-  assert.equal(result.score?.total, 79)
-  assert.match(result.body, /88 × 90% for incomplete comparison = 79/)
+  assert.equal(result.score?.total, 100)
+  assert.match(result.body, /Partial[\s\S]*assessed points earned/)
 })
 
+const defect = {
+  criterion: 'integrity',
+  anchor: '0:head:2',
+  impact: 'Reloading the page creates a new key.',
+  fix: 'Keep the key with the order.',
+}
+const lostKey = primary.met.filter((k) => k !== 'integrity')
 async function mixedReview() {
   return sample(
     {
-      rating: 'mixed',
+      met: lostKey,
+      deductions: [defect],
       recap: 'Customers can retry a payment after a timeout.',
       why: 'The payment key connects each retry to its original order.',
       reason: 'When the page stays open, retries reuse the payment key.',
-      shortfall: 'Reloading the page creates a new key.',
     },
     target,
     design,
     {
-      reference: '1.2',
-      rating: 'mixed',
+      ...proposal,
+      met: proposal.met.filter((k) => k !== 'requirements'),
       reason: 'A timeout now offers a retry.',
-      shortfall: 'The promised status lookup is still missing.',
+      deductions: [
+        {
+          ...defect,
+          criterion: 'requirements',
+          impact: 'The promised status lookup is still missing.',
+          fix: 'Retrieve the original payment status.',
+        },
+      ],
     },
   )
 }
 
-test('three mixed ratings explain 50 points without expanding the report or implying a coverage penalty', async () => {
+test('three independent failures show points, consequences, fixes and links without coverage penalties', async () => {
   const { report, review } = await mixedReview()
   const visible = report.body.split('<details>')[0]
-  assert.equal(report.score?.total, 50)
-  assert.equal(report.score?.adjustment, undefined)
-  assert.match(visible, /50\/100 · Scoped/)
-  assert.equal(visible.match(/50\*\*<br>🟡 Mixed/g)?.length, 3)
+  assert.equal(report.score?.total, 75)
+  assert.equal(report.score?.possible, 100)
+  assert.match(visible, /75\/100 · Scoped/)
   assert.match(
     visible,
-    /Proposal match.*40%.*Task 1.2.*\*\*The promised status lookup is still missing\.\*\*/,
+    /Proposal match.*Task 1.2.*−8 requirements.*status lookup.*Retrieve the original payment status.*pay.ts:2/,
   )
-  assert.match(visible, /Business logic.*35%.*Reloading the page creates a new key/)
-  assert.match(visible, /Architecture match.*25%.*Retries bypass its queue/)
+  assert.match(visible, /−10 integrity.*Keep the key with the order.*pay.ts:2/)
+  assert.match(visible, /−7 dependencies.*Send retries through the writer.*pay.ts:2/)
+  assert.match(visible, /Business logic.*Reloading the page creates a new key/)
+  assert.match(visible, /Architecture match.*Retries bypass its queue/)
   assert.match(visible, /Start here.*pay.ts:2/)
   assert.doesNotMatch(visible, /Score calculation/)
   review.analysis.examined = [0, 1]
   const partial = compose(review)
-  assert.match(partial.body, /50 × 2\/3 text patches = 33/)
+  assert.match(partial.body, /75 of 100 assessed points earned · 2\/3 files reviewed/)
   assert.match(partial.body, /Reloading the page creates a new key/)
 })
 
 test('an unsupported low rating gets one retry, preserves the code link and stays unrated', async () => {
   for (const bad of [
     { rating: 'mixed', shortfall: '' },
-    { rating: 'weak', shortfall: 'More testing is needed.' },
-    { rating: 'broken', shortfall: 'The change misses the.' },
-    { rating: 'mixed', shortfall: 'The persistIdempotencyKey helper is missing.' },
-    { rating: 'mixed', shortfall: primary.reason },
-    { rating: 'sound', shortfall: 'The key disappears on reload.' },
-    { rating: 'strong', reason: primary.why },
-    { rating: 'mixed', shortfall: 'There are no known issues.' },
-    { rating: 'sound', reason: 'The excerpt shows the original file.' },
-    { rating: 'sound', reason: 'The boundary case is a missing heading.' },
+    { met: ['scope'] },
+    { deductions: [defect] },
+    { met: lostKey, deductions: [defect, defect] },
+    { met: lostKey, deductions: [{ ...defect, anchor: '0:head:99' }] },
+    { met: lostKey, deductions: [{ ...defect, fix: 'Change the naming style.' }] },
+    ...[
+      'More testing is needed.',
+      'The change misses the.',
+      'The persistIdempotencyKey helper is missing.',
+      primary.reason,
+      'There are no known issues.',
+    ].map((impact) => ({ met: lostKey, deductions: [{ ...defect, impact }] })),
+    { reason: primary.why },
+    { reason: 'The excerpt shows the original file.' },
+    { reason: 'The boundary case is a missing heading.' },
   ]) {
     const { stages, report } = await sample(bad)
     assert.equal(stages.filter((s) => s === 'Business logic').length, 2)
@@ -576,14 +616,14 @@ test('unexplained marks are isolated per area and copied limitations never reach
   const { report, stages } = await sample(
     {},
     target,
-    { ...design, shortfall: 'Payments use a single writer.' },
-    { ...proposal, rating: 'mixed', shortfall: '' },
+    { ...design, deductions: [{ ...design.deductions[0], impact: 'Payments use a single writer.' }] },
+    { ...proposal, met: ['tasks', 'unrelated'] },
   )
   assert.equal(stages.filter((s) => s === 'Architecture match').length, 2)
   assert.equal(stages.filter((s) => s === 'Proposal match').length, 2)
   assert.equal(report.score?.values.delivery, null)
   assert.equal(report.score?.values.engineering, null)
-  assert.equal(report.score?.values.reliability, 75)
+  assert.equal(report.score?.values.reliability, 100)
   assert.match(report.body, /Business logic.*After a timeout/)
   assert.doesNotMatch(report.body, /single writer|promised retry behavior/)
 })
@@ -619,4 +659,113 @@ test('long links cannot crowd the score reasons and first serious risk out of th
   assert.match(visible, /Reloading the page creates a new key/)
   assert.match(visible, /Architecture match.*Retries bypass its queue/)
   assert.match(visible, /Full diff.*Incomplete analysis/)
+})
+
+test('unrated checks leave the denominator and cannot earn a progress badge', async () => {
+  const { review } = await sample({ met: primary.met.filter((k) => k !== 'regressions') })
+  const { body, score } = compose(review, 10)
+  assert.equal(score?.possible, 95)
+  assert.equal(score?.earned, 88)
+  assert.equal(score?.total, 93)
+  assert.equal(score?.previous, undefined)
+  assert.match(body, /88 of 95 assessed points earned/)
+  assert.match(body, /30\/30.*Business logic.*5 unrated/)
+  assert.doesNotMatch(body, /Level up/)
+})
+
+test('an unconfirmed deduction stays visible without charging points or marking the check met', async () => {
+  let reads = 0
+  const analysis = await reviewPull(
+    local,
+    intent,
+    inv,
+    async (_, input) => {
+      const { stage } = JSON.parse(input.prompt)
+      if (stage === 'Business logic')
+        return ++reads === 1 ? { ...primary, met: lostKey, deductions: [defect] } : primary
+      if (stage === 'Proposal match') return proposal
+      return { overview: { text: 'Retries now retain the payment key.', anchor: '0:head:2' }, groups: [] }
+    },
+    async () => true,
+    new Map(),
+  )
+  assert.ok(analysis)
+  const { review } = await sample()
+  const result = compose({ ...review, analysis })
+  assert.equal(reads, 2)
+  assert.equal(result.score?.possible, 65)
+  assert.equal(result.score?.earned, 65)
+  assert.match(result.body, /Unconfirmed · no deduction.*Reloading.*pay.ts:2/)
+  assert.doesNotMatch(result.body, /−10 integrity/)
+})
+
+test('no supported criteria or pasted model grades can manufacture a score', async () => {
+  const unsupported = {
+    met: [],
+  }
+  const { report } = await sample(unsupported, new Map(), {}, { rating: 'strong', reference: '1.2' })
+  assert.equal(report.score, undefined)
+  assert.match(report.body, /Unscored/)
+})
+
+test('a reviewer may explicitly return no deductions for a supported dimension', async () => {
+  const { report, requests } = await sample({ deductions: 'none' })
+  assert.equal(report.score?.parts?.reliability.earned, 35)
+  assert.deepEqual(JSON.parse(requests[1]).jsonSchema.properties.deductions.anyOf[0].enum, ['none'])
+})
+
+test('the comment limit cannot leave a headline number without supporting deductions', async () => {
+  const { review } = await mixedReview()
+  const card = review.analysis.card
+  assert.ok(card?.foundation && 'met' in card.foundation && card.proposal && card.architecture)
+  for (const grade of [card.foundation, card.proposal, card.architecture]) {
+    for (const criterion of grade.met) {
+      grade.deductions.push({
+        ...grade.deductions[0],
+        criterion,
+        impact: 'Customers could be charged twice when the original response is lost.',
+        fix: 'Preserve the original charge result across attempts.',
+      })
+    }
+    grade.met = []
+  }
+  const result = compose(review)
+  assert.ok(result.body.length <= 2000)
+  assert.match(result.body, /Findings exceed the comment limit/)
+  assert.match(result.body, /Reloading the page creates a new key.*Keep the key with the order.*pay.ts:2/)
+  assert.match(result.body, /Full diff.*Incomplete analysis/)
+  assert.doesNotMatch(result.body, /\/100/)
+})
+
+test('repeating the same satisfied check supplies no extra weight or coverage', async () => {
+  const { report } = await sample({}, target, design, { ...proposal, met: ['tasks', 'tasks'] })
+  assert.deepEqual(report.score?.parts?.delivery, { earned: 12, possible: 12 })
+  assert.equal(report.score?.possible, 72)
+})
+
+test('a different task on the same line cannot confirm a proposal deduction', async () => {
+  let reads = 0
+  const analysis = await reviewPull(
+    local,
+    intent,
+    inv,
+    async (_, input) => {
+      const { stage } = JSON.parse(input.prompt)
+      if (stage === 'Business logic') return primary
+      if (stage === 'Proposal match')
+        return {
+          ...proposal,
+          reference: ++reads === 1 ? '1.1' : '1.2',
+          met: ['scope'],
+          deductions: [{ ...defect, criterion: 'tasks' }],
+        }
+      return { overview: { text: 'Retries now retain the payment key.', anchor: '0:head:2' }, groups: [] }
+    },
+    async () => true,
+    new Map(),
+  )
+  assert.ok(analysis)
+  assert.equal(reads, 2)
+  assert.deepEqual(analysis.card?.proposal?.deductions, [])
+  assert.equal(analysis.card?.uncertain?.impact, defect.impact)
 })

@@ -1,4 +1,5 @@
 import { digest, type Policy } from '../../core/policy.ts'
+import { scoringVersion } from '../../core/score.ts'
 import type { compose, Review } from '../../core/report.ts'
 import type { Job } from './jobs.ts'
 
@@ -6,14 +7,7 @@ export function scoreBasis(review: Review, policy: Policy) {
   const { intent, evidence } = review
   return digest([
     review.analysis.card
-      ? [
-          'rubric-2-coverage',
-          Boolean(
-            review.analysis.card.architecture && review.analysis.card.architecture.rating !== 'unknown',
-          ),
-          review.analysis.issue ?? null,
-          review.inventory.gaps.length,
-        ]
+      ? ['rubric', scoringVersion, Boolean(review.analysis.card.architecture)]
       : 'rubric-1',
     policy,
     review.pr,
@@ -53,7 +47,7 @@ export function history(
     attempt: job.attempt,
     commentId,
     score: report.score,
-    scoreBasis: report.score && !report.score.adjustment ? scoreBasis(review, policy) : undefined,
+    scoreBasis: report.score && !report.score.incomplete ? scoreBasis(review, policy) : undefined,
     created,
     baseline: intent.baseline.digest,
     candidate: intent.candidate.digest,
@@ -91,7 +85,9 @@ export function history(
     gaps: report.gaps.length,
     issue: analysis.issue,
     route: !analysis.bytes
-      ? 'none'
+      ? analysis.examined.length
+        ? 'cache'
+        : 'none'
       : policy.local?.host === 'agent'
         ? 'agent'
         : policy.local?.host === 'ollama'

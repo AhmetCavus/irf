@@ -1,3 +1,4 @@
+import { assessmentCache } from '../server/services/assessments.ts'
 import { compareFocus } from '../verification/compare-focus.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -860,16 +861,24 @@ test('multiple passes renew the same lease and publish exactly one reconciled as
         recap: 'Customers can retry a payment.',
         why: 'A new key can create a second charge.',
         reason: 'When the bank responds, the payment succeeds.',
-        shortfall: 'A lost response can cause duplicate charges.',
-        rating: 'mixed',
+        met: ['correctness', 'edgeCases', 'regressions'],
+        deductions: [
+          {
+            criterion: 'integrity',
+            anchor: '0:head:41',
+            impact: 'A lost response can cause duplicate charges.',
+            fix: 'Keep the original payment key.',
+          },
+        ],
         anchor: '0:head:41',
       }
     if (stage === 'Proposal match')
       return {
         reference: '1.2',
-        rating: 'mixed',
+        anchor: '0:head:41',
+        met: ['objective', 'tasks', 'scope'],
+        deductions: [],
         reason: 'Customers can retry a payment.',
-        shortfall: 'The original payment key changes.',
       }
     return {
       fact: 'The test simulates a timeout.',
@@ -888,8 +897,9 @@ test('multiple passes renew the same lease and publish exactly one reconciled as
       'Supporting changes',
       'Comparing results',
       'Business logic',
+      'Business logic',
       'Proposal match',
-    ].map((stage, i) => ({ stage, current: i + 1, total: 7 })),
+    ].map((stage, i) => ({ stage, current: i >= 6 ? i : i + 1, total: 7 })),
   )
   assert.equal(new Set(leases).size, 1)
   assert.equal(p.job().lease, undefined)
@@ -923,4 +933,130 @@ test('stale or unauthorized work stops between passes and retains no analysis', 
     assert.equal(p.records.length, 0)
     assert.ok(p.publications.every((r) => r.text === refresh))
   }
+})
+
+function repeatedReview() {
+  const p = pilot()
+  p.services.assessments = assessmentCache()
+  const requests: string[] = []
+  p.services.generate = async (_, input) => {
+    const { stage } = JSON.parse(input.prompt)
+    requests.push(stage ?? 'review')
+    const anchor = '0:head:41'
+    if (stage === 'Business logic')
+      return {
+        anchor,
+        recap: 'Customers can now retry payments.',
+        why: 'A stable key prevents duplicate charges.',
+        reason: 'After a timeout, retries preserve the key.',
+        met: ['correctness', 'integrity'],
+        deductions: [],
+      }
+    if (stage === 'Proposal match')
+      return {
+        anchor,
+        reference: '1.2',
+        reason: 'The retry preserves the original payment key.',
+        met: ['tasks'],
+        deductions: [],
+      }
+    return { overview: { anchor, text: 'Customers can safely retry payments.' }, groups: [] }
+  }
+  let id = 0
+  async function review() {
+    await p.send({ ...p.payload, comment: { ...p.payload.comment, id: ++id } })
+    await work(p.services, p.job().key)
+  }
+  return { ...p, review, requests }
+}
+
+test('ten identical authorized requests reuse only validated results and recheck publication access', async () => {
+  const p = repeatedReview()
+  let verified = 0
+  p.services.beforePublish = async () => {
+    verified++
+  }
+  for (let i = 0; i < 10; i++) await p.review()
+  assert.equal(verified, 10)
+  assert.equal(p.records.length, 10)
+  assert.equal(p.records[0].score?.possible, 34)
+  assert.deepEqual(p.requests, ['review', 'Business logic', 'Proposal match'])
+  assert.equal(new Set(p.publications.map((x) => x.text)).size, 1)
+  assert.equal(p.records[9].requestBytes, 0)
+  assert.equal(p.records[9].route, 'cache')
+  assert.doesNotMatch(JSON.stringify([p.records, p.job()]), /PRIVATE-CANARY|A stable key/)
+  p.services.beforePublish = async () => {
+    p.services.github.authorized = async () => false
+  }
+  await p.review()
+  assert.equal(p.publications.at(-1)?.text, refresh)
+  assert.equal(p.records.length, 10)
+})
+
+test('reuse is isolated by revision, policy, evidence, scope, documents and diff', async () => {
+  const p = repeatedReview()
+  await p.review()
+  const changes = [
+    () => {
+      p.live.head = 'new'
+    },
+    () => {
+      p.live.target = 'new'
+    },
+    () => {
+      p.live.body = body.replace('1.1, 1.2', '1.2')
+    },
+    () => {
+      if (p.policy.local) p.policy.local.model = 'another'
+    },
+    () => {
+      p.services.github.runs = async () => {
+        throw Error('offline')
+      }
+    },
+    () => {
+      p.services.github.documents = async () => ({
+        files: new Map(documents).set(root + 'proposal.md', '## Why\nSafer retries.'),
+        gaps: [],
+      })
+    },
+    () => {
+      const files = p.services.github.files
+      p.services.github.files = async (...args) => ({ ...(await files(...args)), base: 'changed' })
+    },
+  ]
+  for (const change of changes) {
+    const count = p.requests.length
+    change()
+    await p.review()
+    assert.ok(p.requests.length > count)
+  }
+})
+
+test('a failed category runs again without invalidating the other assessments', async () => {
+  const p = repeatedReview()
+  const generate = p.services.generate
+  p.services.generate = async (local, input) =>
+    JSON.parse(input.prompt).stage === 'Business logic' ? {} : generate(local, input)
+  await p.review()
+  assert.equal(p.records[0].score?.values.reliability, null)
+  p.requests.length = 0
+  p.services.generate = generate
+  await p.review()
+  assert.deepEqual(p.requests, ['Business logic'])
+  assert.equal(p.records[1].score?.values.reliability, 100)
+})
+
+test('assessments expire without renewal and are evicted in insertion order', () => {
+  const cache = assessmentCache()
+  const value = { observations: { groups: [], examined: [0], bytes: 1, elapsed: 1, gaps: [] } }
+  cache.save('one', value, 0)
+  const copy = cache.read('one', 10)
+  copy.observations?.examined.push(8)
+  assert.deepEqual(cache.read('one', 11), value)
+  cache.save('one', value, 100)
+  assert.deepEqual(cache.read('one', 3600000), {})
+  for (let i = 0; i < 65; i++) cache.save(String(i), value, 4000000)
+  assert.deepEqual(cache.read('0', 4000001), {})
+  assert.deepEqual(cache.read('1', 4000001), value)
 })
