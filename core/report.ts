@@ -52,9 +52,48 @@ function fileProgress(included: number, total: number) {
 function practical(check: string) {
   if (/^(?:try|check|test|verify)(?: it| this)?(?: in the (?:app|product|application))?[.!]$/i.test(check))
     return false
-  return !/\b(?:file \d+|scenario text|supplied evidence|spec change|checklist|specification|proposal|task \d+|assertions?|the (?:patch|diff)|test coverage)\b/i.test(
+  return !/\b(?:file \d+|scenario text|supplied evidence|spec change|compare against the implementation|checklist|specification|proposal|task \d+|assertions?|the (?:patch|diff)|test coverage)\b/i.test(
     check,
   )
+}
+
+function gradeLabel(value: number | null) {
+  if (value === null) return '⚪ Unrated'
+  const labels = ['🔴 Broken', '🟠 Weak', '🟡 Mixed', '🟢 Sound', '🟢 Strong']
+  return '**' + value + '**<br>' + labels[value / 25]
+}
+
+function scoreTable(card: NonNullable<Analysis['card']>, rated: Score['values'], serious: boolean) {
+  const logic = card.foundation
+  const capped = serious && (logic?.rating === 'strong' || logic?.rating === 'sound')
+  const evidence = { delivery: card.proposal, reliability: logic, engineering: card.architecture }
+  const reasons = {
+    delivery: rated.delivery === null ? 'No supported task assessment.' : card.proposal?.reason,
+    reliability: capped
+      ? 'A high-impact risk caps this rating at 50.'
+      : logic && 'reason' in logic && rated.reliability !== null
+        ? logic.reason
+        : 'No supported assessment of the business rules.',
+    engineering:
+      card.architecture?.reason ??
+      (card.architectureFailed ? 'No supported target comparison.' : 'No applicable target evidence.'),
+  }
+  const lines = ['| Rating | Why this score? |', '| :---: | --- |']
+  for (const { title, weight, key } of dimensions) {
+    const task =
+      key === 'delivery' && rated.delivery !== null && card.proposal
+        ? ' · Task ' + safe(card.proposal.reference)
+        : ''
+    const label = capped && key === 'reliability' ? '**50**<br>⚠️ Capped' : gradeLabel(rated[key])
+    const assessment = evidence[key]
+    const gap =
+      assessment && 'shortfall' in assessment && assessment.shortfall && rated[key] !== null
+        ? ' **' + safe(assessment.shortfall) + '**'
+        : ''
+    const reason = safe(reasons[key] ?? 'Unrated.') + gap
+    lines.push(`| ${label} | **${title}** · ${weight}%${task}<br>${reason} |`)
+  }
+  return lines.join('\n')
 }
 
 // An immutable public illustration. No repo name, rating or user data in the request.
@@ -87,6 +126,9 @@ export function compose(review: Review, previous?: number) {
   const lead = (r: Requirement) => r.text.split(/^#### Scenario:/m, 1)[0].trim()
   const guarantee = (r: Requirement, sha: string) =>
     link(r.path, sha, r.line, r.title.slice(0, 50)) + ' · ' + safe(lead(r).slice(0, 100))
+  let optionalLink = ''
+  let optionalRecap = ''
+  let startHere = ''
   const summary: string[] = []
   const rows: string[] = []
   const { overview, comparison, strength, challenge, scenario, card } = analysis
@@ -102,23 +144,27 @@ export function compose(review: Review, previous?: number) {
     )
   }
   if (intent.scopeIssue) rows.push(intent.scopeIssue)
-  let title = 'IRF review'
+  let title = card && score ? 'IRF' : 'IRF review'
   if (illustrated) {
     title += score ? ' · ' + score.total + '/100' : ' · Unscored'
     if (score && previous !== undefined) {
       const change = score.total - previous
-      title = 'IRF review · ' + previous + ' → ' + score.total + ' (' + (change > 0 ? '+' : '') + change + ')'
+      title =
+        (card ? 'IRF · ' : 'IRF review · ') +
+        previous +
+        ' → ' +
+        score.total +
+        ' (' +
+        (change > 0 ? '+' : '') +
+        change +
+        ')'
     }
   }
   if (card) {
-    if (card.foundation) {
-      const {
-        anchor: { file, side, line },
-        recap,
-        why,
-      } = card.foundation
-      summary.push(safe(recap))
-      summary.push('**Start here** · ' + fileLink(file, side, line, true) + '  \n' + safe(why))
+    const foundation = card.foundation
+    if (foundation) {
+      optionalRecap = safe(foundation.recap)
+      summary.push(optionalRecap)
     }
     const rated = score?.values ?? ratings(review)
     if (rated) {
@@ -126,25 +172,19 @@ export function compose(review: Review, previous?: number) {
         title += ' · Partial'
         summary.push('**Score calculation** · ' + adjustmentText(score))
       } else if (score?.limited) title += ' · Scoped'
-      summary.push(
-        '| ' +
-          dimensions.map((d) => d.title + ' (' + d.weight + '%)').join(' | ') +
-          ' |\n| ---: | ---: | ---: |\n| ' +
-          dimensions.map((d) => rated[d.key] ?? 'Unrated').join(' | ') +
-          ' |',
-      )
+      summary.push(scoreTable(card, rated, !!score?.serious))
     }
-    if (card.proposal && card.proposal.rating !== 'unknown')
-      rows.push('Task ' + safe(card.proposal.reference) + ' · ' + safe(card.proposal.reason))
-    else rows.push('Proposal match unrated.')
+    if (foundation) {
+      const { file, side, line } = foundation.anchor
+      startHere = '📍 **Start here** · ' + fileLink(file, side, line, true) + '  \n' + safe(foundation.why)
+      summary.push(startHere)
+    }
     if (analysis.issue === 'Specification context reduced') rows.push('Specification context reduced.')
     if (card.limited) rows.push('Only part of the implementation fit the recap.')
     if (card.architecture) {
-      const { path, reason } = card.architecture
-      rows.push(
-        'Architecture · ' + safe(reason) + ' · ' + link(path, target, undefined, path.split('/').at(-1)),
-      )
-    } else rows.push('Architecture match unrated. No verified comparison with the target.')
+      const { path } = card.architecture
+      rows.push('Target · ' + link(path, target, undefined, path.split('/').at(-1)))
+    }
   } else if (score) {
     rows.push('#### How the score works', '', '| Category | Score | Weight |', '| --- | ---: | ---: |')
     for (const { title, weight, key } of rubric) {
@@ -166,9 +206,9 @@ export function compose(review: Review, previous?: number) {
     const label = { supported: 'Try it', uncertain: 'Worth checking', harm: 'Reproduce' }[scenario.outcome]
     const origin = card?.foundation?.anchor
     const same = origin && file === origin.file && side === origin.side && line === origin.line
-    summary.push(
-      '**' + label + '** · ' + safe(scenario.check) + (same ? '' : ' · ' + fileLink(file, side, line, true)),
-    )
+    const citation = same ? '' : ' · ' + fileLink(file, side, line, true)
+    if (card && scenario.outcome !== 'harm') optionalLink = citation
+    summary.push('**' + label + '** · ' + safe(scenario.check) + citation)
   }
   if (overview && !card) {
     if (comparison && scope) {
@@ -330,7 +370,7 @@ export function compose(review: Review, previous?: number) {
   const footer = (partial: boolean) =>
     [diff, partial && 'Incomplete analysis', 'IRF does not block merging.'].filter(Boolean).join(' · ')
   const limit = 2000
-  const heading = marker + '\n### ' + title
+  const heading = marker + (card && score ? '\n## 🎯 ' : '\n### ') + title
   const image = `<img align="right" width="82" alt="" src="${artwork}">\n\n`
   const details = (lines: string[]) =>
     lines.length
@@ -338,14 +378,25 @@ export function compose(review: Review, previous?: number) {
       : ''
   const render = (parts: string[], partial: boolean) => [heading, ...parts, footer(partial)].join('\n\n')
   let body = render(summary, gaps.length > 0) + details(rows)
+  if (body.length > limit && optionalLink) {
+    const index = summary.findIndex((part) => part.endsWith(optionalLink))
+    if (index >= 0) summary[index] = summary[index].slice(0, -optionalLink.length)
+    body = render(summary, gaps.length > 0) + details(rows)
+  }
   const truncated = body.length > limit
   if (truncated) {
     gaps.push('Comment size limit')
     const parts: string[] = []
-    for (const part of summary) {
+    // On unusually long reviews, retain the rating reasons and material
+    // risk before spending space on secondary text.
+    const priority = summary.filter((part) => part !== optionalRecap && part !== startHere)
+    for (const part of [...priority, startHere, optionalRecap].filter(Boolean)) {
       if (render([...parts, part], true).length <= limit) parts.push(part)
     }
-    body = render(parts, true)
+    body = render(
+      summary.filter((part) => parts.includes(part)),
+      true,
+    )
     const kept: string[] = []
     for (const row of rows) {
       if (body.length + details([...kept, row]).length > limit) break

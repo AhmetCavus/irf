@@ -87,6 +87,14 @@ Ask for a fresh review with `/irf review` after updating the PR. When neither so
 
 ### How scoring works
 
+Read **Why this score?** beside each rating. The first sentence describes the result IRF found. For business logic it states a condition and the resulting behavior. **Bold text** identifies a specific shortfall for mixed, weak or broken ratings. A capped business rating points to a separate high-impact risk. The reviewer can misinterpret a change, so check the cited implementation. The reason for the code link explains what that line does.
+
+IRF retries an unsupported explanation once. If it still cannot support the rating, that area stays unrated and the partial score calculation shows the missing weight. Other supported ratings remain visible. Review details hold the target reference and coverage limits.
+
+![Synthetic payment review showing the reasons for three mixed ratings](artwork/review-reasons.png)
+
+[Mobile report preview](artwork/review-reasons-mobile.png)
+
 | Category | Weight | Question |
 | --- | ---: | --- |
 | Proposal match | 40% | Does the implementation deliver the objective and selected tasks? |

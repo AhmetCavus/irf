@@ -34,3 +34,9 @@
 - [x] 7.1 Retry failed requests within budget, isolate rejected batches and preserve valid evidence, progress and cancellation.
 - [x] 7.2 Assess available implementation independently, calculate a transparent reduced total from supported ratings and remove process questions from fallback reports.
 - [x] 7.3 Exercise the failed two-file batch and verify the deployed behavior privately without changing GitHub comments.
+
+## 8. Explain the grade
+
+- [x] 8.1 Require a concrete rationale for each rated area, retry unsupported explanations and preserve independently supported evidence.
+- [x] 8.2 Show the reasons, weights, limits and score in a compact, visually distinctive GitHub report.
+- [x] 8.3 Check score explanations, coverage adjustments and the rendered report on mobile and desktop. Replay privately without editing GitHub comments.

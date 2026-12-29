@@ -337,16 +337,24 @@ test('two failed implementation files recover separately or yield a transparent 
           return {
             recap: 'Customers can now retry payments.',
             why: 'A stable key prevents duplicate charges.',
+            reason: 'After a timeout, retries send the same payment key.',
             anchor: '0:head:1',
+            shortfall: '',
             rating: 'sound',
           }
         }
         if (stage === 'Proposal match')
-          return { reference: '1.2', reason: 'The change retains the original payment key.', rating: 'sound' }
+          return {
+            reference: '1.2',
+            reason: 'The change retains the original payment key.',
+            shortfall: '',
+            rating: 'sound',
+          }
         if (stage === 'Architecture match')
           return {
             reference: '1',
             reason: 'The change keeps the writer separate from the view.',
+            shortfall: '',
             rating: 'sound',
           }
         return { ...note, anchor: patches[0].cite[0] }

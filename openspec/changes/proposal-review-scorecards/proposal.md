@@ -32,3 +32,7 @@ Exercise a broken promise, a positive review, missing evidence, unsupported refe
 ## Recovery after a failed group
 
 A rejected two-file implementation pass left eight of ten text patches reviewed and excluded both implementation files from the scorecard. Recover smaller groups within the existing work budget and let the independent assessments inspect the available implementation. The operator wants a reduced score when progress stops. Show earned points, coverage and a clearly marked partial total so an incomplete review can still guide inspection.
+
+## Explain the grade
+
+The operator received 50 in all three categories with a description of the implementation but no explanation of the shortfall. Show why each rating was awarded beside the score. Keep the implementation link, important risks and coverage adjustments visible.

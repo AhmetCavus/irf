@@ -95,6 +95,20 @@ IRF SHALL summarize the change and identify the central implementation with an e
 - **WHEN** all usable text is reviewed but non-text assets or architecture guidance are unavailable
 - **THEN** IRF labels limited coverage, identifies any unrated category and keeps non-text assets and absent architecture guidance neutral
 
+### Requirement: Explain ratings where they appear
+
+IRF SHALL show a concise reason for each awarded rating in the visible GitHub scorecard and distinguish limitations in the change from adjustments for incomplete review. Text SHALL convey the score independently of graphics or color.
+
+#### Scenario: An area is mixed
+
+- **WHEN** a scoped assessment rates an area mixed
+- **THEN** the report shows what works and what falls short beside the rating and weight, without requiring the reader to expand details
+
+#### Scenario: An explanation does not support the rating
+
+- **WHEN** a low rating only describes the edit and remains unsupported after retry
+- **THEN** IRF marks the affected area unrated and preserves other supported reasons, validated code references and coverage information
+
 ## MODIFIED Requirements
 
 ### Requirement: Explicit intent and scope

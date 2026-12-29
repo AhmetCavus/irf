@@ -28,15 +28,23 @@ const inv = inventory(
 const proposal = {
   reference: '1.2',
   rating: 'strong',
+  shortfall: '',
   reason: 'The change fulfills the promised retry behavior.',
 }
 const primary = {
   rating: 'sound',
+  shortfall: '',
   recap: 'Customers can retry interrupted payments safely.',
   anchor: '0:head:2',
   why: 'Saving the original payment key prevents duplicate charges.',
+  reason: 'After a timeout, retries send the same payment key.',
 }
-const design = { rating: 'mixed', reason: 'The change keeps payment writes together.', reference: '1' }
+const design = {
+  rating: 'mixed',
+  reason: 'Payments use one writer.',
+  shortfall: 'Retries bypass its queue.',
+  reference: '1',
+}
 const local = { host: 'agent' as const, model: 'test', contextBytes: 32000, timeoutMs: 1000 }
 const intent = resolve(body, documents, documents, policy)
 
@@ -92,9 +100,14 @@ test('a clean review identifies the decisive implementation separately from the 
   assert.match(visible, /Customers can retry interrupted payments safely/)
   assert.match(visible, /Start here.*pay.ts:2.*blob\/a{40}\/src\/pay.ts#L2/)
   assert.match(visible, /original payment key prevents duplicate charges/)
-  assert.match(visible, /Proposal match.*Business logic.*Architecture match/)
+  assert.match(visible, /Why this score\?/)
+  assert.match(visible, /Proposal match.*40%.*Task 1.2.*promised retry behavior/)
+  assert.match(visible, /Business logic.*35%.*After a timeout, retries send the same payment key/)
+  assert.match(visible, /Architecture match.*25%.*Retries bypass its queue/)
   assert.equal(report.score?.total, 79)
-  assert.match(visible, /100 \| 75 \| 50/)
+  assert.match(visible, /100.*Strong.*Proposal match/)
+  assert.match(visible, /75.*Sound.*Business logic/)
+  assert.match(visible, /50.*Mixed.*Architecture match/)
   assert.ok(report.body.length <= 2000)
   assert.doesNotMatch(visible, /pay.test.ts|persistIdempotencyKey/)
   const stored = history(
@@ -118,7 +131,7 @@ test('a clean review identifies the decisive implementation separately from the 
   assert.equal(stored.score?.version, 2)
   assert.doesNotMatch(
     JSON.stringify(stored),
-    /Customers can|Saving the|single writer|pay.ts|persistIdempotencyKey/,
+    /Customers can|Saving the|same payment key|Retries bypass|single writer|pay.ts|persistIdempotencyKey/,
   )
 })
 
@@ -144,7 +157,7 @@ test('unavailable target evidence stays unrated and never shares deltas with a d
   const { review, report } = await sample({}, new Map())
   assert.equal(report.score?.values.engineering, null)
   assert.equal(report.score?.total, 88)
-  assert.match(report.body, /Architecture match unrated/)
+  assert.match(report.body, /Unrated.*Architecture match.*No applicable target evidence/)
   const rated = await sample()
   assert.notEqual(scoreBasis(review, policy), scoreBasis(rated.review, policy))
   assert.notEqual(
@@ -294,7 +307,7 @@ test('missing proposal support reduces the total but preserves independent ratin
   const report = compose(review)
   assert.equal(report.score?.total, 39)
   assert.match(report.body, /39\/100 · Partial/)
-  assert.match(report.body, /Unrated \| 75 \| 50/)
+  assert.match(report.body, /Unrated.*Proposal match[\s\S]*75.*Business logic[\s\S]*50.*Architecture match/)
   analysis.groups = [
     {
       severity: 'high',
@@ -305,7 +318,7 @@ test('missing proposal support reduces the total but preserves independent ratin
     },
   ]
   const risk = compose(review)
-  assert.match(risk.body, /Unrated \| 50 \| 50/)
+  assert.match(risk.body, /Unrated.*Proposal match[\s\S]*50.*Capped.*Business logic.*risk caps/)
   assert.match(risk.body, /Start here.*pay.ts:2/)
   assert.match(risk.body, /retry can charge the customer twice/i)
   assert.match(risk.body, /pay.test.ts:7/)
@@ -320,7 +333,7 @@ test('process descriptions and unsupported tasks cannot justify a proposal grade
     assert.equal(report.score?.values.delivery, null)
     assert.equal(report.score?.total, 39)
     assert.doesNotMatch(report.body, /patch set|Task 1.3/)
-    assert.match(report.body, /Proposal match unrated/)
+    assert.match(report.body, /Unrated.*Proposal match.*No supported task/)
   }
 })
 
@@ -494,4 +507,116 @@ test('an oversized implementation keeps only real changed lines in its limited s
   const result = compose({ ...review, analysis, inventory: big })
   assert.equal(result.score?.total, 79)
   assert.match(result.body, /88 × 90% for incomplete comparison = 79/)
+})
+
+async function mixedReview() {
+  return sample(
+    {
+      rating: 'mixed',
+      recap: 'Customers can retry a payment after a timeout.',
+      why: 'The payment key connects each retry to its original order.',
+      reason: 'When the page stays open, retries reuse the payment key.',
+      shortfall: 'Reloading the page creates a new key.',
+    },
+    target,
+    design,
+    {
+      reference: '1.2',
+      rating: 'mixed',
+      reason: 'A timeout now offers a retry.',
+      shortfall: 'The promised status lookup is still missing.',
+    },
+  )
+}
+
+test('three mixed ratings explain 50 points without expanding the report or implying a coverage penalty', async () => {
+  const { report, review } = await mixedReview()
+  const visible = report.body.split('<details>')[0]
+  assert.equal(report.score?.total, 50)
+  assert.equal(report.score?.adjustment, undefined)
+  assert.match(visible, /50\/100 · Scoped/)
+  assert.equal(visible.match(/50\*\*<br>🟡 Mixed/g)?.length, 3)
+  assert.match(
+    visible,
+    /Proposal match.*40%.*Task 1.2.*\*\*The promised status lookup is still missing\.\*\*/,
+  )
+  assert.match(visible, /Business logic.*35%.*Reloading the page creates a new key/)
+  assert.match(visible, /Architecture match.*25%.*Retries bypass its queue/)
+  assert.match(visible, /Start here.*pay.ts:2/)
+  assert.doesNotMatch(visible, /Score calculation/)
+  review.analysis.examined = [0, 1]
+  const partial = compose(review)
+  assert.match(partial.body, /50 × 2\/3 text patches = 33/)
+  assert.match(partial.body, /Reloading the page creates a new key/)
+})
+
+test('an unsupported low rating gets one retry, preserves the code link and stays unrated', async () => {
+  for (const bad of [
+    { rating: 'mixed', shortfall: '' },
+    { rating: 'weak', shortfall: 'More testing is needed.' },
+    { rating: 'broken', shortfall: 'The change misses the.' },
+    { rating: 'mixed', shortfall: 'The persistIdempotencyKey helper is missing.' },
+    { rating: 'mixed', shortfall: primary.reason },
+    { rating: 'sound', shortfall: 'The key disappears on reload.' },
+    { rating: 'strong', reason: primary.why },
+    { rating: 'mixed', shortfall: 'There are no known issues.' },
+    { rating: 'sound', reason: 'The excerpt shows the original file.' },
+    { rating: 'sound', reason: 'The boundary case is a missing heading.' },
+  ]) {
+    const { stages, report } = await sample(bad)
+    assert.equal(stages.filter((s) => s === 'Business logic').length, 2)
+    assert.match(report.body, /Start here.*pay.ts:2/)
+    assert.equal(report.score?.values.reliability, null)
+    assert.match(report.body, /Unrated.*Business logic/)
+    assert.doesNotMatch(report.body, /persistIdempotencyKey|disappears on reload|More testing/)
+  }
+})
+
+test('unexplained marks are isolated per area and copied limitations never reach a report', async () => {
+  const { report, stages } = await sample(
+    {},
+    target,
+    { ...design, shortfall: 'Payments use a single writer.' },
+    { ...proposal, rating: 'mixed', shortfall: '' },
+  )
+  assert.equal(stages.filter((s) => s === 'Architecture match').length, 2)
+  assert.equal(stages.filter((s) => s === 'Proposal match').length, 2)
+  assert.equal(report.score?.values.delivery, null)
+  assert.equal(report.score?.values.engineering, null)
+  assert.equal(report.score?.values.reliability, 75)
+  assert.match(report.body, /Business logic.*After a timeout/)
+  assert.doesNotMatch(report.body, /single writer|promised retry behavior/)
+})
+
+test('long links cannot crowd the score reasons and first serious risk out of the report', async () => {
+  const { review } = await mixedReview()
+  const path = 'deep/'.repeat(40)
+  review.inventory = inventory(
+    inv.files.map((f) => ({ ...f, path: path + f.path })),
+    3,
+    policy,
+  )
+  review.analysis.groups = [
+    {
+      severity: 'high',
+      observation: 'The new key replaces the old key.',
+      impact: 'The customer may pay twice.',
+      inspect: 'Retry the order after reloading the page.',
+      anchors: [{ file: 1, side: 'head', line: 7 }],
+    },
+  ]
+  review.analysis.challenge = undefined
+  review.analysis.strength = {
+    text: 'The payment key survives a network timeout.',
+    anchor: { file: 0, side: 'head', line: 2 },
+  }
+  for (let i = 0; i < 5; i++) review.analysis.groups.push(review.analysis.groups[0])
+  const report = compose(review)
+  const visible = report.body.split('<details>')[0]
+  assert.equal(report.truncated, true)
+  assert.ok(report.body.length <= 2000)
+  assert.match(visible, /The customer may pay twice/)
+  assert.match(visible, /Reloading the page creates a new key/)
+  assert.match(visible, /Architecture match.*Retries bypass its queue/)
+  assert.match(visible, /Full diff.*Incomplete analysis/)
 })

@@ -859,11 +859,18 @@ test('multiple passes renew the same lease and publish exactly one reconciled as
       return {
         recap: 'Customers can retry a payment.',
         why: 'A new key can create a second charge.',
+        reason: 'When the bank responds, the payment succeeds.',
+        shortfall: 'A lost response can cause duplicate charges.',
         rating: 'mixed',
         anchor: '0:head:41',
       }
     if (stage === 'Proposal match')
-      return { reference: '1.2', rating: 'mixed', reason: 'The retry can create another charge.' }
+      return {
+        reference: '1.2',
+        rating: 'mixed',
+        reason: 'Customers can retry a payment.',
+        shortfall: 'The original payment key changes.',
+      }
     return {
       fact: 'The test simulates a timeout.',
       consequence: 'The charge may be repeated.',
