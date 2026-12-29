@@ -37,6 +37,7 @@ function verdict(score?: Score) {
   if (!score) return 'No score for this revision'
   if (score.serious) return 'Inspect the high-impact risk'
   if (score.failed) return 'Check the failing scenario'
+  if (score.incomplete) return 'Partial review · check coverage'
   if (score.adjustment) return 'Partial score · review incomplete'
   if (score.values.delivery !== null && score.values.delivery < 75) return 'Revisit the promised behavior'
   if (score.values.reliability !== null && score.values.reliability < 75)
@@ -54,24 +55,34 @@ function Breakdown({ score }: { score: Score }) {
         How the score works <ChevronDown size={16} />
       </summary>
       <div className="criteria">
-        {(score.version === 2 ? dimensions : rubric).map(({ title, key, weight }) => {
+        {(score.version ? dimensions : rubric).map(({ title, key, weight }) => {
           const value = score.values[key]
+          const part = key === 'tests' ? undefined : score.parts?.[key]
           return (
             <div key={key}>
               <div className="split">
                 {title}
-                <strong>{value ?? 'Unrated'}</strong>
+                <strong>{part?.possible ? part.earned + '/' + part.possible : (value ?? 'Unrated')}</strong>
               </div>
               <div className="track">
                 <div style={{ width: (value ?? 0) + '%' }} />
               </div>
-              <small>{value === null ? 'No trusted result' : 'Weight · ' + weight}</small>
+              <small>
+                {value === null
+                  ? 'Unrated'
+                  : (score.version === 3 ? 'Available points · ' : 'Weight · ') + weight}
+              </small>
             </div>
           )
         })}
       </div>
       <small>
-        {score.version === 2 ? (
+        {score.version === 3 ? (
+          <>
+            Earned {score.earned} of {score.possible} assessed points. The total is scaled to 100. Unrated
+            criteria, review coverage and CI are reported separately.
+          </>
+        ) : score.version === 2 ? (
           score.adjustment ? (
             adjustmentText(score)
           ) : (
@@ -100,7 +111,8 @@ export function ReviewCard({ report: r }: { report: Report }) {
   const score = r.score
   const badge = score && achievement(score)
   const change = score && score.previous !== undefined ? score.total - score.previous : undefined
-  const caution = r.serious || (score && (score.serious || score.failed > 0 || score.total < 75))
+  const caution =
+    r.serious || (score && (score.serious || score.incomplete || score.failed > 0 || score.total < 75))
   return (
     <article className={'review-card' + (caution ? ' caution' : '')}>
       <div className="review-top">
@@ -116,6 +128,7 @@ export function ReviewCard({ report: r }: { report: Report }) {
           <div className="review-meta">
             <span>{time(r.at)}</span>
             <span>{r.head?.slice(0, 10)}</span>
+            {score?.incomplete && <strong>{score.possible} of 100 points assessed</strong>}
             {change !== undefined && (
               <strong>
                 {change > 0 && <TrendingUp size={15} />} {score?.previous} → {score?.total} (

@@ -1,3 +1,5 @@
+import type { assessmentCache } from './assessments.ts'
+import { scoringVersion } from '../../core/score.ts'
 import type { ReviewStage } from './activity.ts'
 import { history, scoreBasis, type History } from './history.ts'
 import { referencePaths, reviewPull } from '../../core/scorecard.ts'
@@ -22,6 +24,7 @@ import {
 
 type Github = ReturnType<typeof githubRepository>
 export type Services = {
+  assessments?: ReturnType<typeof assessmentCache>
   previous?: (pr: number, head: string, basis: string) => Promise<number | undefined>
   record: (facts: History) => Promise<void>
   jobs: Jobs
@@ -70,6 +73,23 @@ async function collect(services: Services, job: Job, pull: Pull, policy: Policy)
   const current = await github.pull(job.pr)
   if (identity(current, services.policy()) !== job.revision || !owns(job, await services.jobs.get(job.key)))
     return null
+  const gaps = [...diff.gaps, ...left.gaps, ...right.gaps, ...baseline.gaps, ...candidate.gaps, ...ci.gaps]
+  const ciDigest = digest(ci)
+  // Revision includes the complete policy, PR metadata, head and pinned target.
+  // Include the actual bounded inputs too, since an API response can be partial.
+  const key = digest([
+    scoringVersion,
+    job.key,
+    job.revision,
+    diff,
+    intent.scope,
+    intent.baseline.digest,
+    intent.candidate.digest,
+    [...(references?.files ?? [])],
+    ciDigest,
+    gaps,
+  ])
+  const reuse = services.assessments?.read(key)
   let first = true
   const analysis = await reviewPull(
     policy.local,
@@ -86,6 +106,7 @@ async function collect(services: Services, job: Job, pull: Pull, policy: Policy)
       return Boolean(await checkpoint(services.jobs, job, progress))
     },
     references?.files ?? new Map(),
+    reuse,
   )
   if (!analysis) return null
   const review: Review = {
@@ -98,9 +119,16 @@ async function collect(services: Services, job: Job, pull: Pull, policy: Policy)
     intent,
     evidence: facts,
     analysis,
-    gaps: [...diff.gaps, ...left.gaps, ...right.gaps, ...baseline.gaps, ...candidate.gaps, ...ci.gaps],
+    gaps,
   }
-  return { review, ciDigest: digest(ci), blobs: right.blobs }
+  return {
+    review,
+    ciDigest,
+    blobs: right.blobs,
+    remember: () => {
+      if (reuse) services.assessments?.save(key, reuse)
+    },
+  }
 }
 
 async function processJob(services: Services, job: Job, stage: (value: ReviewStage) => void) {
@@ -157,8 +185,12 @@ async function processJob(services: Services, job: Job, stage: (value: ReviewSta
     if (stillCurrent && owns(job, row)) {
       stage('Saving review history')
       await services.record(history(job, collected.review, report, config, commentId, started))
-      if (await save({ commentId, state: 'published', publishedDigest: collected.ciDigest, due: nextPoll() }))
+      if (
+        await save({ commentId, state: 'published', publishedDigest: collected.ciDigest, due: nextPoll() })
+      ) {
+        collected.remember()
         return
+      }
     }
     const latest = await current()
     if (latest?.lease?.token !== job.lease?.token || (latest?.lease?.until ?? 0) <= Date.now()) return

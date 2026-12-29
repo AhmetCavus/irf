@@ -36,86 +36,86 @@ export function adjustmentText(score: Score) {
   )
 }
 
-export function ratings({ analysis, intent }: Review) {
+// A reviewer identifies concrete outcomes. Only Core assigns points.
+export const criteria: Record<Dimension, Record<string, number>> = {
+  delivery: { objective: 16, tasks: 12, requirements: 8, scope: 4 },
+  reliability: { correctness: 12, integrity: 10, edgeCases: 8, regressions: 5 },
+  engineering: { boundaries: 10, dependencies: 7, consistency: 5, maintainability: 3 },
+}
+export type Dimension = (typeof dimensions)[number]['key']
+export type Contribution = { earned: number; possible: number }
+export const scoringVersion = 3
+
+export function contributions({ analysis, intent }: Review) {
   const card = analysis.card
   if (!card || !intent.scope || intent.gaps.some((g) => !g.startsWith('Map acceptance criteria for task ')))
     return
-  const serious = analysis.groups.some((g) => g.severity === 'high')
-  const proposal = card.proposal?.rating
-  const logic = card.foundation?.rating
-  const architecture = card.architecture?.rating
-  return {
-    delivery: !proposal || proposal === 'unknown' ? null : points[proposal],
-    reliability: !logic || logic === 'unknown' ? null : Math.min(points[logic], serious ? 50 : 100),
-    engineering: !architecture || architecture === 'unknown' ? null : points[architecture],
-    tests: null,
+  const grades = { delivery: card.proposal, reliability: card.foundation, engineering: card.architecture }
+  const parts = {} as Record<Dimension, Contribution>
+  for (const { key } of dimensions) {
+    const grade = grades[key]
+    const part = { earned: 0, possible: 0 }
+    if (grade && 'met' in grade) {
+      for (const [criterion, weight] of Object.entries(criteria[key])) {
+        const met = grade.met.includes(criterion)
+        if (!met && !grade.deductions.some((d) => d.criterion === criterion)) continue
+        part.possible += weight
+        if (met) part.earned += weight
+      }
+    }
+    parts[key] = part
   }
+  return parts
 }
 
-function scopedScore(review: Review) {
+function scopedScore(review: Review): Score | undefined {
   const { analysis, inventory, intent, evidence } = review
-  const card = analysis.card
-  const values = ratings(review)
-  if (!values || !intent.scope || !card) return
-  const serious = analysis.groups.some((g) => g.severity === 'high')
+  const parts = contributions(review)
+  if (!parts) return
+  const values: Score['values'] = { delivery: null, reliability: null, engineering: null, tests: null }
+  let earned = 0,
+    possible = 0
+  for (const { key } of dimensions) {
+    const part = parts[key]
+    if (!part.possible) continue
+    values[key] = Math.round((100 * part.earned) / part.possible)
+    earned += part.earned
+    possible += part.possible
+  }
+  if (!possible) return
   const passed = evidence.filter((e) => e.state === 'verified').length
   const failed = evidence.filter((e) => e.state === 'failed').length
-  // An absent architecture baseline is neutral. A failed assessment leaves
-  // the category unrated and its points unearned, without implying a defect.
-  let sum = 0,
-    weight = 0,
-    missingWeight = 0
-  for (const item of dimensions) {
-    const value = values[item.key]
-    if (item.key === 'engineering' && value === null && !card.architectureFailed) continue
-    weight += item.weight
-    if (value === null) missingWeight += item.weight
-    else sum += value * item.weight
-  }
-  if (weight === missingWeight) return
-  const text = inventory.files.filter(
-    (f) => !(f.unavailable && /\.(?:png|jpe?g|gif|webp|ico)$/i.test(f.path)),
-  )
-  const expected = text.length + Math.max(0, inventory.total - inventory.files.length)
-  if (!expected) return
-  const examined = new Set(analysis.examined)
-  const reviewed = text.filter((f) => !f.unavailable && examined.has(f.index)).length
-  const incompleteComparison =
-    card.limited ||
-    review.gaps.some((gap) => gap !== 'CI observations unavailable') ||
+  const incomplete =
+    possible < 100 ||
     Boolean(
-      analysis.issue &&
-        analysis.issue !== 'Specification context reduced' &&
-        (analysis.issue !== 'Incomplete review passes' || reviewed === expected),
-    ) ||
-    analysis.gaps.includes('Not all observations fit the comparison')
-  const base = Math.round(sum / weight)
-  const adjustment =
-    reviewed < expected || incompleteComparison || missingWeight
-      ? { base, reviewed, expected, incompleteComparison, missingWeight }
-      : undefined
+      analysis.card?.limited ||
+        analysis.issue ||
+        analysis.gaps.length ||
+        inventory.gaps.length ||
+        analysis.examined.length < inventory.total ||
+        review.gaps.length,
+    )
   return {
-    version: 2 as const,
+    version: scoringVersion,
     values,
+    parts,
+    earned,
+    possible,
     passed,
     failed,
-    serious,
-    adjustment,
-    total: Math.round(((base * reviewed) / expected) * (incompleteComparison ? 0.9 : 1)),
+    incomplete,
+    serious: analysis.groups.some((g) => g.severity === 'high'),
+    total: Math.round((100 * earned) / possible),
     limited:
-      Boolean(adjustment) ||
-      weight < 100 ||
-      intent.scope.delivery === 'partial' ||
-      review.gaps.length > 0 ||
-      inventory.gaps.length > 0 ||
-      analysis.gaps.length > 0 ||
+      incomplete ||
+      intent.scope?.delivery === 'partial' ||
       intent.gaps.length > 0 ||
       !evidence.length ||
       passed + failed < evidence.length,
   }
 }
 
-export function evaluate(review: Review) {
+export function evaluate(review: Review): Score | undefined {
   const { analysis, inventory, intent, evidence, gaps } = review
   if (analysis.card !== undefined) return scopedScore(review)
 
@@ -166,15 +166,26 @@ export function evaluate(review: Review) {
   }
 }
 
-export type Score = NonNullable<ReturnType<typeof evaluate>> & {
+export type Score = {
+  values: Record<Dimension | 'tests', number | null>
+  total: number
+  limited: boolean
+  serious: boolean
+  passed: number
+  failed: number
+  parts?: Record<Dimension, Contribution>
+  earned?: number
+  possible?: number
+  incomplete?: boolean
   previous?: number
-  version?: 2
+  version?: 2 | 3
   adjustment?: Adjustment
 }
 
 export function achievement(score: Score) {
   if (
     score.adjustment ||
+    score.incomplete ||
     score.serious ||
     score.failed ||
     score.values.delivery === null ||
@@ -182,7 +193,7 @@ export function achievement(score: Score) {
   )
     return
   if (score.previous !== undefined && score.total > score.previous) return 'Level up'
-  if (score.version === 2)
+  if (score.version)
     return score.values.delivery === 100 &&
       (score.values.reliability ?? 0) >= 75 &&
       score.values.engineering === 100 &&

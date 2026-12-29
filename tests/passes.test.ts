@@ -339,23 +339,25 @@ test('two failed implementation files recover separately or yield a transparent 
             why: 'A stable key prevents duplicate charges.',
             reason: 'After a timeout, retries send the same payment key.',
             anchor: '0:head:1',
-            shortfall: '',
-            rating: 'sound',
+            met: ['correctness', 'integrity', 'edgeCases', 'regressions'],
+            deductions: [],
           }
         }
         if (stage === 'Proposal match')
           return {
             reference: '1.2',
             reason: 'The change retains the original payment key.',
-            shortfall: '',
-            rating: 'sound',
+            anchor: '0:head:1',
+            met: ['objective', 'tasks', 'requirements', 'scope'],
+            deductions: [],
           }
         if (stage === 'Architecture match')
           return {
             reference: '1',
             reason: 'The change keeps the writer separate from the view.',
-            shortfall: '',
-            rating: 'sound',
+            anchor: '0:head:1',
+            met: ['boundaries', 'dependencies', 'consistency', 'maintainability'],
+            deductions: [],
           }
         return { ...note, anchor: patches[0].cite[0] }
       },
@@ -385,10 +387,10 @@ test('two failed implementation files recover separately or yield a transparent 
       },
       12,
     )
-    assert.equal(result.score?.total, recover ? 75 : 60)
+    assert.equal(result.score?.total, 100)
     assert.match(result.body, /Start here.*writer.ts:1/)
     if (!recover) {
-      assert.match(result.body, /75 × 8\/10 text patches = 60/)
+      assert.match(result.body, /100 of 100 assessed points earned · 8\/14 files reviewed/)
       assert.match(result.body, /8 of 10 available text patches across 14 files/)
       assert.doesNotMatch(result.body, /Level up|→|9:head:71|Score withheld/)
       assert.equal(result.score?.previous, undefined)

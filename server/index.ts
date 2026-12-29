@@ -12,6 +12,7 @@ import { webhookController } from './controllers/webhook.ts'
 import { githubRepository, installation } from './repositories/github.ts'
 import { jobRepository } from './repositories/jobs.ts'
 import { generate, connectedAgents } from './repositories/inference.ts'
+import { assessmentCache } from './services/assessments.ts'
 import { work } from './services/review.ts'
 import { webhook } from './services/webhook.ts'
 
@@ -47,6 +48,7 @@ function reviewConfiguration() {
 
 function reviewSession(initial: Policy, privateKey: string, secret: string, policy = () => initial) {
   const jobs = jobRepository(initial)
+  const assessments = assessmentCache()
   let cached: Awaited<ReturnType<typeof installation>> | undefined
   let expires = 0
   async function github() {
@@ -71,7 +73,15 @@ function reviewSession(initial: Policy, privateKey: string, secret: string, poli
         const key = await jobs.next(Date.now())
         if (key)
           await work(
-            { policy, record: jobs.record, previous: jobs.previous, github: await github(), generate, jobs },
+            {
+              policy,
+              assessments,
+              record: jobs.record,
+              previous: jobs.previous,
+              github: await github(),
+              generate,
+              jobs,
+            },
             key,
           )
       } catch {

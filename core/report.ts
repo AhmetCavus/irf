@@ -1,6 +1,6 @@
 import type { Analysis } from './analysis.ts'
 import type { Evidence } from './evidence.ts'
-import { evaluate, adjustmentText, achievement, dimensions, ratings, rubric, type Score } from './score.ts'
+import { evaluate, criteria, contributions, achievement, dimensions, rubric, type Score } from './score.ts'
 import { focus } from './focus.ts'
 import type { Inventory } from './inventory.ts'
 import { changedScenarios, evolution, repair, type Intent, type Requirement } from './specification.ts'
@@ -57,43 +57,60 @@ function practical(check: string) {
   )
 }
 
-function gradeLabel(value: number | null) {
-  if (value === null) return '⚪ Unrated'
-  const labels = ['🔴 Broken', '🟠 Weak', '🟡 Mixed', '🟢 Sound', '🟢 Strong']
-  return '**' + value + '**<br>' + labels[value / 25]
-}
-
-function scoreTable(card: NonNullable<Analysis['card']>, rated: Score['values'], serious: boolean) {
-  const logic = card.foundation
-  const capped = serious && (logic?.rating === 'strong' || logic?.rating === 'sound')
-  const evidence = { delivery: card.proposal, reliability: logic, engineering: card.architecture }
-  const reasons = {
-    delivery: rated.delivery === null ? 'No supported task assessment.' : card.proposal?.reason,
-    reliability: capped
-      ? 'A high-impact risk caps this rating at 50.'
-      : logic && 'reason' in logic && rated.reliability !== null
-        ? logic.reason
-        : 'No supported assessment of the business rules.',
-    engineering:
-      card.architecture?.reason ??
-      (card.architectureFailed ? 'No supported target comparison.' : 'No applicable target evidence.'),
+function scoreTable(
+  card: NonNullable<Analysis['card']>,
+  parts: NonNullable<Score['parts']>,
+  fileLink: (index: number, side: string, line: number, short: boolean) => string,
+) {
+  const citations = new Map<string, string>()
+  const cite = (file: number, side: string, line: number) => {
+    const link = fileLink(file, side, line, true)
+    const existing = citations.get(link)
+    if (existing) return existing
+    const index = link.indexOf('](https://')
+    if (index < 0) return link
+    const name = 'code-' + (citations.size + 1)
+    const ref = link.slice(0, index + 1) + '[' + name + ']'
+    citations.set(link, ref)
+    return ref
   }
-  const lines = ['| Rating | Why this score? |', '| :---: | --- |']
+  const evidence = { delivery: card.proposal, reliability: card.foundation, engineering: card.architecture }
+  const missing = {
+    delivery: 'No supported task assessment.',
+    reliability: 'No supported assessment of the business rules.',
+    engineering: card.architectureFailed
+      ? 'No supported target comparison.'
+      : 'No applicable target evidence.',
+  }
+  const lines = ['| Points | Why this score? |', '| :---: | --- |']
   for (const { title, weight, key } of dimensions) {
-    const task =
-      key === 'delivery' && rated.delivery !== null && card.proposal
-        ? ' · Task ' + safe(card.proposal.reference)
-        : ''
-    const label = capped && key === 'reliability' ? '**50**<br>⚠️ Capped' : gradeLabel(rated[key])
-    const assessment = evidence[key]
-    const gap =
-      assessment && 'shortfall' in assessment && assessment.shortfall && rated[key] !== null
-        ? ' **' + safe(assessment.shortfall) + '**'
-        : ''
-    const reason = safe(reasons[key] ?? 'Unrated.') + gap
-    lines.push(`| ${label} | **${title}** · ${weight}%${task}<br>${reason} |`)
+    const { earned, possible } = parts[key]
+    const grade = evidence[key]
+    if (!possible || !grade || !('met' in grade)) {
+      lines.push(`| Unrated | **${title}** · ${missing[key]} |`)
+      continue
+    }
+    const task = key === 'delivery' && card.proposal ? ' · Task ' + safe(card.proposal.reference) : ''
+    const unknown = weight > possible ? ' · ' + (weight - possible) + ' unrated' : ''
+    const reasons = [safe(grade.reason)]
+    for (const [criterion, points] of Object.entries(criteria[key])) {
+      const result = grade.deductions.find((d) => d.criterion === criterion)
+      if (!result) continue
+      const { file, side, line } = result.anchor
+      reasons.push(
+        `**−${points} ${criterion === 'edgeCases' ? 'edge cases' : criterion}** · ${safe(result.impact)} ${safe(result.fix)} · ${cite(file, side, line)}`,
+      )
+    }
+    lines.push(`| **${earned}/${possible}** | **${title}**${task}${unknown}<br>${reasons.join('<br>')} |`)
   }
-  return lines.join('\n')
+  let table = lines.join('\n')
+  for (const [link, ref] of citations) {
+    if (table.indexOf(ref) === table.lastIndexOf(ref)) table = table.replace(ref, () => link)
+    else
+      table +=
+        '\n\n' + ref.slice(ref.lastIndexOf('[')) + ': ' + link.slice(link.indexOf('](https://') + 2, -1)
+  }
+  return table
 }
 
 // An immutable public illustration. No repo name, rating or user data in the request.
@@ -102,7 +119,7 @@ const artwork =
 
 export function compose(review: Review, previous?: number) {
   const evaluation: Score | undefined = evaluate(review)
-  if (evaluation?.adjustment) previous = undefined
+  if (evaluation?.incomplete) previous = undefined
   const score: Score | undefined = evaluation && { ...evaluation, previous }
 
   const { inventory, analysis, intent, head, base, target, pr } = review
@@ -128,6 +145,7 @@ export function compose(review: Review, previous?: number) {
     link(r.path, sha, r.line, r.title.slice(0, 50)) + ' · ' + safe(lead(r).slice(0, 100))
   let optionalLink = ''
   let optionalRecap = ''
+  let table = ''
   let startHere = ''
   const summary: string[] = []
   const rows: string[] = []
@@ -166,13 +184,25 @@ export function compose(review: Review, previous?: number) {
       optionalRecap = safe(foundation.recap)
       summary.push(optionalRecap)
     }
-    const rated = score?.values ?? ratings(review)
-    if (rated) {
-      if (score?.adjustment) {
+    const parts = score?.parts ?? contributions(review)
+    if (parts) {
+      if (score?.incomplete) {
         title += ' · Partial'
-        summary.push('**Score calculation** · ' + adjustmentText(score))
+        summary.push(
+          `**Coverage** · ${score.earned} of ${score.possible} assessed points earned · ${analysis.examined.length}/${inventory.total} files reviewed`,
+        )
       } else if (score?.limited) title += ' · Scoped'
-      summary.push(scoreTable(card, rated, !!score?.serious))
+      table = scoreTable(card, parts, fileLink)
+      summary.push(table)
+    }
+    if (card.uncertain) {
+      const { anchor, impact } = card.uncertain
+      summary.push(
+        '**Unconfirmed · no deduction** · ' +
+          safe(impact) +
+          ' · ' +
+          fileLink(anchor.file, anchor.side, anchor.line, true),
+      )
     }
     if (foundation) {
       const { file, side, line } = foundation.anchor
@@ -370,7 +400,7 @@ export function compose(review: Review, previous?: number) {
   const footer = (partial: boolean) =>
     [diff, partial && 'Incomplete analysis', 'IRF does not block merging.'].filter(Boolean).join(' · ')
   const limit = 2000
-  const heading = marker + (card && score ? '\n## 🎯 ' : '\n### ') + title
+  let heading = marker + (card && score ? '\n## 🎯 ' : '\n### ') + title
   const image = `<img align="right" width="82" alt="" src="${artwork}">\n\n`
   const details = (lines: string[]) =>
     lines.length
@@ -389,7 +419,22 @@ export function compose(review: Review, previous?: number) {
     const parts: string[] = []
     // On unusually long reviews, retain the rating reasons and material
     // risk before spending space on secondary text.
-    const priority = summary.filter((part) => part !== optionalRecap && part !== startHere)
+    let priority = summary.filter((part) => part !== optionalRecap && part !== startHere)
+    if (card && table && render(priority, true).length > limit) {
+      // Keep material warnings and one action when the complete explanation
+      // would overflow. An unexplained headline number is misleading.
+      heading = marker + '\n### IRF · Findings exceed the comment limit'
+      const first = [card.foundation, card.proposal, card.architecture].flatMap((grade) =>
+        grade && 'deductions' in grade ? grade.deductions : [],
+      )[0]
+      priority = priority.filter((part) => part !== table && !part.startsWith('**Coverage**'))
+      if (first) {
+        const { file, side, line } = first.anchor
+        const action = safe(first.impact) + ' ' + safe(first.fix) + ' · ' + fileLink(file, side, line, true)
+        summary.push(action)
+        priority.push(action)
+      }
+    }
     for (const part of [...priority, startHere, optionalRecap].filter(Boolean)) {
       if (render([...parts, part], true).length <= limit) parts.push(part)
     }

@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { githubRepository, installation } from '../repositories/github.ts'
 import { jobRepository } from '../repositories/jobs.ts'
 import { generate } from '../repositories/inference.ts'
+import { assessmentCache } from '../services/assessments.ts'
 import { work } from '../services/review.ts'
 import { receive } from '../services/webhook.ts'
 import { managedWebhook, guard, scheduler } from '../services/managed.ts'
@@ -9,6 +10,7 @@ import type { Onboarding } from '../services/onboarding.ts'
 import type { RecordActivity, Outcome, Activity } from '../services/activity.ts'
 
 export function managedSession(setup: Onboarding, record: RecordActivity) {
+  const assessments = assessmentCache()
   const hook = managedWebhook(
     setup,
     async (policy, body, event, delivery) => {
@@ -85,6 +87,7 @@ export function managedSession(setup: Onboarding, record: RecordActivity) {
           })
           return {
             jobs,
+            assessments,
             generate,
             previous: jobs.previous,
             policy: scope.policy,

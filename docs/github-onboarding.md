@@ -87,30 +87,21 @@ Ask for a fresh review with `/irf review` after updating the PR. When neither so
 
 ### How scoring works
 
-Read **Why this score?** beside each rating. The first sentence describes the result IRF found. For business logic it states a condition and the resulting behavior. **Bold text** identifies a specific shortfall for mixed, weak or broken ratings. A capped business rating points to a separate high-impact risk. The reviewer can misinterpret a change, so check the cited implementation. The reason for the code link explains what that line does.
+Read **Why this score?** beside each area. IRF uses a fixed point budget. The reviewer identifies evidence for each check and IRF calculates the score.
 
-IRF retries an unsupported explanation once. If it still cannot support the rating, that area stays unrated and the partial score calculation shows the missing weight. Other supported ratings remain visible. Review details hold the target reference and coverage limits.
-
-![Synthetic payment review showing the reasons for three mixed ratings](artwork/review-reasons.png)
-
-[Mobile report preview](artwork/review-reasons-mobile.png)
-
-| Category | Weight | Question |
+| Area | Points | Checks |
 | --- | ---: | --- |
-| Proposal match | 40% | Does the implementation deliver the objective and selected tasks? |
-| Business logic | 35% | Do the rules hold on the main path, at boundaries and when things go wrong? |
-| Architecture match | 25% | Does the change respect existing responsibilities and dependency direction? |
+| Proposal match | 40 | Objective 16, selected tasks 12, requirements 8, scope 4 |
+| Business logic | 35 | Correctness 12, data integrity 10, edge cases 8, regressions 5 |
+| Architecture match | 25 | Boundaries 10, dependencies 7, consistency 5, maintainability 3 |
 
-The local reviewer assigns each rating. IRF converts broken, weak, mixed, sound and strong to 0, 25, 50, 75 and 100. A supported high-impact risk caps business logic at 50. CI results appear separately. Formatting, missing tests and unchecked boxes carry no automatic penalty.
+Each assessed area needs a reason and a valid line in the implementation. Proposal match also needs a selected task. For architecture, IRF reads up to twelve guidance files and two prior implementations from the pinned target branch. **Review details** links to the selected source.
 
-For architecture, IRF reads bounded excerpts from the pinned target branch. It selects up to twelve relevant guidance files (including AGENTS.md, architecture documentation and decision records) and up to two prior implementations. **Review details** links to the selected source. An unsupported architecture rating appears as **Unrated**.
+A deduction identifies the material consequence, a proposed fix and the changed line. IRF asks for a second independent assessment before deducting points. A disagreement leaves that check unrated. Inspect the linked code even when a score is high. CI outcomes and separately identified risks stay visible. Formatting, missing tests and unchecked boxes carry no automatic penalty.
 
-A **Scoped** score can cover a partial delivery, missing screenshot patches or reduced specification context. A **Partial** score means the review could not finish one or more checks. IRF evaluates available implementation patches independently of rejected observations. Successful retries restore full credit.
+A **Scoped** score can cover a partial delivery. **Partial** means some analysis or evidence was unavailable. IRF divides earned points by assessed points and rounds the percentage once. For example, with architecture unavailable and a confirmed data integrity defect, 40/40 and 25/35 give 65 of 75 assessed points, or **87/100**. A timeout reduces coverage. It carries no quality penalty. Without verified scope or any supported check, the review remains unscored. Partial reviews cannot earn badges or revision comparisons.
 
-- A failed rating stays **Unrated** and earns no points. Missing architecture guidance is neutral. IRF rounds the points earned across applicable categories to the nearest integer.
-- IRF multiplies those points by completed text coverage. For example, 75 points with 8 of 10 text patches reviewed gives **60/100**. Missing text patches count against coverage. Unavailable images and missing CI checks do not.
-- If the comparison across files failed, required context was missing or the implementation assessment only fit excerpts, IRF also applies a single 10% reduction and rounds the final result. An isolated failed batch incurs only the coverage reduction if synthesis otherwise succeeded.
-- IRF shows the calculation in GitHub and the private score breakdown. Partial scores are excluded from badges and revision comparisons. Without a verified scope or any supported rating, IRF cannot assign a score. A stale revision or lost authorization still cancels publication.
+A repeat request can reuse validated assessments in the same worker for up to one hour. The cache holds at most 64 reviews. IRF reads the current PR, diff, proposal, target guidance, CI observations and policy before reuse. A change to these inputs or to the rubric triggers fresh analysis. Unavailable or disputed assessments can run again. A restart clears the cache. Changes behind the same hosted agent connection may only become visible on a fresh assessment. The cache stores no prompts or patches and does not write model text to the database.
 
 **Dashboard** shows the latest retained review. In **Reviews**, expand a card to inspect the breakdown. A delta requires a different scored revision of the same PR with a matching rubric, scope, target, policy, specification and comparable evidence. Older scored reviews keep their original categories. A higher score can earn a badge. Check the fix yourself before approving. IRF keeps no developer ranking.
 
