@@ -5,7 +5,7 @@ import { evidence } from '../../core/evidence.ts'
 import { inventory } from '../../core/inventory.ts'
 import { digest, type Policy } from '../../core/policy.ts'
 import { compose, refresh, type Review } from '../../core/report.ts'
-import { declaration, resolve } from '../../core/specification.ts'
+import { checklist, declaration, resolve } from '../../core/specification.ts'
 import type { githubRepository } from '../repositories/github.ts'
 import { claim, identity, owns, release, transition, type Job, type Jobs, type Pull } from './jobs.ts'
 
@@ -30,19 +30,27 @@ async function observeRuns(github: Github, head: string, blobs: Map<string, stri
 
 async function collect(services: Services, job: Job, pull: Pull, policy: Policy) {
   const { github } = services
-  const root = declaration(pull.body)?.root
   const [diff, left, right] = await Promise.all([
     github.files(job.pr, pull),
     github.tree(pull.target),
     github.tree(pull.head),
   ])
+  const changes = inventory(diff.files, pull.total, policy)
+  const hint =
+    diff.gaps.length || left.gaps.length || right.gaps.length ? undefined : checklist(pull.body, changes)
+  const root = declaration(pull.body)?.root ?? hint?.root
   const [baseline, candidate, ci] = await Promise.all([
     github.documents(left.blobs, root),
     github.documents(right.blobs, root),
     observeRuns(github, pull.head, right.blobs),
   ])
-  const intent = resolve(pull.body, baseline.files, candidate.files, policy)
-  const changes = inventory(diff.files, pull.total, policy)
+  const intent = resolve(
+    pull.body,
+    baseline.files,
+    candidate.files,
+    policy,
+    baseline.gaps.length || candidate.gaps.length ? undefined : hint,
+  )
   const facts = evidence(intent.criteria, policy, pull.head, ci.runs)
   const current = await github.pull(job.pr)
   if (identity(current, services.policy()) !== job.revision || !owns(job, await services.jobs.get(job.key)))

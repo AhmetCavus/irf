@@ -3,7 +3,7 @@ import type { Evidence } from './evidence.ts'
 import { evaluate, achievement, rubric, type Score } from './score.ts'
 import { focus } from './focus.ts'
 import type { Inventory } from './inventory.ts'
-import { evolution, type Intent, type Requirement } from './specification.ts'
+import { evolution, repair, type Intent, type Requirement } from './specification.ts'
 
 export const marker = '<!-- irf-observe-v1 -->'
 export const refresh =
@@ -86,6 +86,17 @@ export function compose(review: Review, previous?: number) {
   const rows: string[] = []
   const { overview, comparison, strength, challenge } = analysis
   const illustrated = Boolean(challenge && overview)
+  if (scope?.source === 'checklist' && !intent.gaps.includes(repair)) {
+    const tasks = scope.tasks.slice(0, 6).join(', ') + (scope.tasks.length > 6 ? ' …' : '')
+    summary.push(
+      'Detected from ' +
+        link(scope.root + 'tasks.md', head, undefined, scope.root.split('/')[2] + '/tasks.md') +
+        ' · ' +
+        safe(tasks) +
+        ' · Partial review',
+    )
+  }
+  if (intent.scopeIssue) summary.push(intent.scopeIssue)
   let title = 'IRF review'
   if (illustrated) {
     title += score ? ' · ' + score.total + '/100' : ' · Unscored'
@@ -149,7 +160,7 @@ export function compose(review: Review, previous?: number) {
     else if (score.limited) summary.push('Limited CI evidence · Missing checks carry no penalty.')
   }
   const badge = score && achievement(score)
-  if (strength && !view.groups.length) {
+  if (strength && overview && !view.groups.length) {
     const { file, side, line } = strength.anchor
     summary.push(
       '**' +
@@ -162,7 +173,13 @@ export function compose(review: Review, previous?: number) {
   } else if (badge) summary.push('🏅 **' + badge + '**')
   if (!view.groups.length && !illustrated) {
     if (!analysis.examined.length || analysis.issue === 'Excluded invalid changed-line anchors') {
-      summary.push('IRF could not verify the changes. Please review the full diff manually.')
+      if (!intent.scopeIssue && intent.gaps.includes(repair))
+        summary.push('Link the proposal and tasks in the PR description.')
+      if (analysis.issue === 'Excluded invalid changed-line anchors')
+        summary.push(
+          'The reviewer cited a line outside the submitted changes. IRF could not verify the assessment.',
+        )
+      else summary.push('IRF could not verify the changes.')
     } else {
       summary.push('IRF found no high-impact issues in the changes it reviewed.')
     }
@@ -210,7 +227,7 @@ export function compose(review: Review, previous?: number) {
       `${link(scope.path, head)} · ${scope.delivery} · tasks ${safe(scope.tasks.join(', '))}`,
       'Deferred tasks — ' + (safe(intent.deferred.join(', ')) || 'none identified'),
     )
-  if (scope) rows.push('Expected evidence — ' + safe(scope.evidence.join(', ')))
+  if (scope?.evidence.length) rows.push('Expected evidence — ' + safe(scope.evidence.join(', ')))
   if (intent.provisional)
     rows.push('Provisional proposal. Existing project constraints still apply. Baseline compliance unknown.')
   if (scope?.delivery === 'final')

@@ -6,3 +6,8 @@
 
 - [x] 2.1 Render illustrated GitHub feedback and compare sanitized scores across comparable revisions. Test isolation and safety.
 - [x] 2.2 Add interactive review cards with reduced motion and achievement feedback. Verify layouts, integration and deployment, and document the rubric.
+
+## 3. Large proposals
+
+- [x] 3.1 Keep the declared tasks and a labeled objective excerpt when the proposal exceeds the request budget. Preserve implementation and test patches where possible, explain withheld results and verify with a bounded replay.
+- [x] 3.2 Prefer the PR declaration. Without one, detect one active proposal from complete checkbox changes, label the source and reject ambiguous or partial references. Test manual review and replay the real request without publishing.

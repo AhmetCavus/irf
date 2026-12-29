@@ -16,3 +16,11 @@ Prioritize a real consequence or decision, reward strengths and show progress on
 ## Risks / Trade-offs
 
 Ratings reflect judgment. Disclose context gaps, make the rubric inspectable and avoid celebratory treatment of unresolved serious concerns. Legacy records without score facts stay readable. A rollback can ignore the added optional fields.
+
+## Large proposals
+
+A large proposal was discarded even though its objective and the declared tasks fit alongside the implementation. Prefer a complete objective or acceptance section and all declared tasks over unrelated standing criteria. Tell the reviewer and reader about the reduction. A scoped comparison is useful even when a whole-PR score would be misleading. Do not infer a proposal from a filename or give a score for omitted context.
+
+## Scope precedence
+
+The operator requested automatic discovery after a PR with three explicit checkbox transitions produced a review with zero tasks. In Observe, an unambiguous change to the task checklist can supply advisory scope without modifying the PR. A declaration in the description always wins. Partial or invalid declarations require repair. Only accept one active proposal, a complete task diff and unique, newly checked tasks that match the head snapshot. Treat this as a partial review. Do not infer completion, acceptance evidence or new trust from a checked box.

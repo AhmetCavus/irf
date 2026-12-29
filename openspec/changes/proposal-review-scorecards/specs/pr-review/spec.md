@@ -36,3 +36,34 @@ IRF SHALL use illustrated feedback with text equivalents on GitHub and an expand
 
 - **WHEN** the reviewer opens a scored revision in the private workspace
 - **THEN** the score, breakdown, progress, evidence limits and report links are usable without animation
+
+## MODIFIED Requirements
+
+### Requirement: Explicit intent and scope
+
+IRF SHALL prioritize the issuer's explicit PR declaration. If no declaration fields are present, IRF MAY use newly checked tasks from the complete diff of a single active OpenSpec change as advisory partial scope. It SHALL identify the source, require a matching proposal and tasks at the head revision, and never treat checkbox changes as verification, final delivery or merge authority. It SHALL report missing or ambiguous references without inferring compliance.
+
+#### Scenario: An explicit declaration is present
+
+- **WHEN** a PR contains a scope declaration and edits another checklist
+- **THEN** IRF uses the declaration and requests repair if incomplete instead of falling back
+
+#### Scenario: A proposal is missing
+
+- **WHEN** the PR has neither a declaration nor an unambiguous task transition
+- **THEN** the report explains how to supply the reference and makes no compliance claim
+
+#### Scenario: A checklist identifies one change
+
+- **WHEN** one active proposal has uniquely identified tasks changed from unchecked to checked
+- **THEN** the reviewer receives those tasks and the report labels the detected partial scope
+
+#### Scenario: Partial work has declared boundaries
+
+- **WHEN** tasks 1.1 and 1.2 are declared and task 1.3 is deferred
+- **THEN** IRF checks applicable criteria and standing constraints, preserves out-of-scope warnings and displays task 1.3 as deferred
+
+#### Scenario: Final validation is outside the pilot
+
+- **WHEN** the issuer marks a PR as final
+- **THEN** IRF labels proposal-wide verification pending and does not declare the proposal complete

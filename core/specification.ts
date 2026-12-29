@@ -1,3 +1,4 @@
+import type { Inventory } from './inventory.ts'
 import { digest, type Policy } from './policy.ts'
 
 export const repair =
@@ -31,7 +32,76 @@ export function declaration(body: string) {
     new Set(tasks).size !== tasks.length
   )
     return null
-  return { path, root: path.slice(0, -'proposal.md'.length), tasks, delivery, evidence }
+  return {
+    source: 'description' as const,
+    path,
+    root: path.slice(0, -'proposal.md'.length),
+    tasks,
+    delivery,
+    evidence,
+  }
+}
+
+// A filename only selects documents to inspect. Require matching checklist transitions
+// in both the PR diff and pinned documents before using them as partial review scope.
+export function checklist(body: string, changes: Inventory) {
+  if (/^\s*(Proposal|Tasks|Delivery|Evidence):/im.test(body)) return
+  const files = changes.files.filter((f) =>
+    /^openspec\/changes\/(?!archive\/)[a-zA-Z0-9][\w.-]*\/tasks\.md$/.test(f.path),
+  )
+  if (!files.length) return
+  if (files.length !== 1)
+    return {
+      reason: 'Multiple proposals have task changes. Specify the intended scope in the PR description.',
+    }
+  const file = files[0]
+  if (
+    !file.patch ||
+    file.unavailable ||
+    changes.files.length !== changes.total ||
+    file.previous ||
+    file.status !== 'modified'
+  )
+    return { reason: 'No complete checklist diff is available.' }
+  return { root: file.path.slice(0, -'tasks.md'.length), patch: file.patch }
+}
+
+type Checklist = ReturnType<typeof checklist>
+
+function completedTasks(hint: Checklist, base: Documents, head: Documents) {
+  if (!hint?.root || !hint.patch) return
+  const root = hint.root
+  const path = root + 'proposal.md'
+  const checklistPath = root + 'tasks.md'
+  if (!head.get(path)?.trim()) return
+  const before = base.get(checklistPath) ?? ''
+  const after = head.get(checklistPath) ?? ''
+  const removed = new Set(
+    hint.patch
+      .split('\n')
+      .filter((l) => l.startsWith('-'))
+      .map((l) => l.slice(1).trim()),
+  )
+  const open = new Set(before.split(/\r?\n/).map((l) => l.trim()))
+  const current = new Set(after.split(/\r?\n/).map((l) => l.trim()))
+  const ids = new Set<string>()
+  for (const line of hint.patch.split('\n')) {
+    const checked = line.slice(1).trim()
+    const match = checked.match(/^[-*] \[x\]\s+([\w.-]+)\s+.+$/i)
+    if (!line.startsWith('+') || !match) continue
+    const unchecked = checked.replace(/\[x\]/i, '[ ]')
+    if (!removed.has(unchecked) || !open.has(unchecked) || !current.has(checked) || ids.has(match[1])) return
+    ids.add(match[1])
+  }
+  if (!ids.size) return
+  return {
+    source: 'checklist' as const,
+    path,
+    root,
+    tasks: [...ids],
+    delivery: 'partial',
+    evidence: [] as string[],
+  }
 }
 
 export function section(markdown: string, heading: string) {
@@ -112,9 +182,14 @@ function snapshot(files: Documents, root: string, gaps: Set<string>) {
   return { proposal, tasks, requirements, digest: digest(ordered) }
 }
 
-export function resolve(body: string, base: Documents, head: Documents, policy: Policy) {
-  const scope = declaration(body)
+export function resolve(body: string, base: Documents, head: Documents, policy: Policy, hint?: Checklist) {
+  const scope = declaration(body) ?? completedTasks(hint, base, head) ?? null
   const gaps = new Set<string>()
+  const scopeIssue =
+    !scope && hint
+      ? (hint.reason ?? 'No unambiguous tasks changed from open to complete in the selected checklist.')
+      : undefined
+  if (scopeIssue) gaps.add(scopeIssue)
   const baseline = snapshot(base, scope?.root ?? '', gaps)
   const candidate = snapshot(head, scope?.root ?? '', gaps)
   if (!scope || !candidate.proposal || scope.tasks.some((t) => !candidate.tasks.has(t))) gaps.add(repair)
@@ -145,6 +220,7 @@ export function resolve(body: string, base: Documents, head: Documents, policy: 
     gaps.add('Supply linked acceptance criteria or scenarios.')
   return {
     scope,
+    scopeIssue,
     baseline,
     candidate,
     deferred,

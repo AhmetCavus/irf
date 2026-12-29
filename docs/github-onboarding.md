@@ -60,9 +60,11 @@ The connection name is the only setting the administrator needs in IRF. Keys and
 
 ## Read a review
 
-A manual review compares the declared proposal with the changed implementation. It calls out one decision to explore, a concrete check, consequential risks and any specific strength the reviewer can support. Open **Review details** for the selected task, code references, scope, limitations and CI evidence. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
+A manual review compares the selected proposal with the changed implementation. It calls out one decision to explore, a concrete check, consequential risks and any specific strength the reviewer can support. Open **Review details** for the selected task, code references, scope, limitations and CI evidence. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
 
-To review against a proposal, include the following four lines in the PR description, replacing the example values with your own. The task IDs must occur in the linked change's tasks file. Use `partial` for a subset of the work.
+Comment `/irf review` on a ready PR. IRF reads the PR description first. If it contains no declaration fields, IRF looks for tasks that changed from unchecked to checked in a single active OpenSpec change. It verifies the transition against the diff and both revisions. Earlier completions are excluded. The report names the detected checklist and tasks and treats the review as partial. Checking a task supplies scope only and proves nothing about the implementation.
+
+For a final review, an ambiguous checklist, newly written tasks, changed task wording or a different scope, supply all four lines in the PR description. A partial declaration requires correction. The task IDs must occur in the linked change's tasks file. For example,
 
 ```text
 Proposal: openspec/changes/safe-payment-retries/proposal.md
@@ -71,7 +73,7 @@ Delivery: partial
 Evidence: retry-success, response-loss
 ```
 
-Ask for a fresh review with `/irf review` after updating the PR. A missing declaration allows feedback on behavior only. Reviewers can question a risky choice in the proposal. Their interpretation can be wrong, so check the linked implementation.
+Ask for a fresh review with `/irf review` after updating the PR. When neither source identifies the scope, IRF can review behavior only. Reviewers can question a risky choice in the proposal. Their interpretation can be wrong, so check the linked implementation.
 
 ### How scoring works
 

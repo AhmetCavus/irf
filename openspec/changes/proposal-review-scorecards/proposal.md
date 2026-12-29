@@ -4,6 +4,7 @@ A list of checks leaves the maintainer to reconstruct the promised outcome and j
 
 ## What Changes
 
+- Prefer the PR description and detect newly checked tasks from one active checklist when no scope fields are present. This addresses an empty-description PR where the operator had already checked the tasks. Keep the assessment partial and use a labeled objective excerpt for large proposals.
 - Ask the local reviewer to compare the declared promise with implemented behavior, call out a strength when warranted and pose one practical challenge, including a challenge to a flawed proposal.
 - Calculate an advisory PR score with a visible rubric, evidence limits and previous comparable score. Keep minor suggestions and formalities out of the evaluation.
 - Give GitHub a compact illustrated review and the private workspace an interactive scorecard with accessible motion and revision progress.

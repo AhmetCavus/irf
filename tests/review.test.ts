@@ -649,3 +649,52 @@ test('progress counts request files independently of validated results', async (
   assert.match(visible, /could not verify/)
   assert.match(detail, /0 sent in a validated review/)
 })
+
+test('a plain manual review loads only newly completed tasks from one active proposal', async () => {
+  const p = pilot()
+  p.live.total = 2
+  p.live.body = 'Review the payment retry experience.'
+  const source = documents.get(root + 'tasks.md')!.replace('[ ] 1.1', '[x] 1.1')
+  const baseline = new Map(documents).set(root + 'tasks.md', source)
+  const head = new Map(documents).set(root + 'tasks.md', source.replace('[ ] 1.2', '[x] 1.2'))
+  const files = p.services.github.files
+  p.services.github.files = async (...args) => {
+    const diff = await files(...args)
+    diff.files.push({
+      path: root + 'tasks.md',
+      previous: undefined,
+      status: 'modified',
+      changes: 2,
+      patch: '@@ -2 +2 @@\n-- [ ] 1.2 Preserve keys\n+- [x] 1.2 Preserve keys',
+    })
+    return diff
+  }
+  let reads = 0
+  p.services.github.documents = async (_, path) => {
+    assert.equal(path, root)
+    return { files: reads++ ? head : baseline, gaps: [] }
+  }
+  p.services.generate = async (_, request) => {
+    assert.deepEqual(JSON.parse(request.prompt).inputs.tasks, [['1.2', 'Preserve keys']])
+    return {
+      comparison: {
+        task: '1.2',
+        promise: 'Avoid duplicate charges.',
+        judgment: 'The retry reuses the payment key.',
+        delivery: 'sound',
+        engineering: 'sound',
+        reliability: 'sound',
+      },
+      overview: { text: 'Payments can be retried.', anchor: { file: 0, side: 'head', line: 41 } },
+      challenge: 'What if the gateway response is lost?',
+      strength: [],
+      groups: [],
+    }
+  }
+  await p.run()
+  const text = p.publications[0].text
+  assert.match(text.split('<details>')[0], /Detected from .*tasks.md.*1.2.*Partial review/)
+  assert.match(text, /Avoid duplicate charges/)
+  assert.doesNotMatch(text, /Supply exactly one|Expected evidence —|Final delivery requested/)
+  assert.deepEqual((p.records[0] as { tasks: string[] }).tasks, ['1.2'])
+})

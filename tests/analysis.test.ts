@@ -209,3 +209,38 @@ test('the prompt identifies allowed changed lines across separate hunks', async 
   })
   assert.deepEqual(cited, ['base:2', 'head:2-3', 'head:10'])
 })
+
+test('a large proposal retains the objective, scoped tasks and decisive implementation before unrelated criteria', async () => {
+  const large = structuredClone(intent)
+  large.candidate.proposal =
+    '# Proposal\n## Why\nPrevent duplicate payment attempts.\n## What Changes\n' + 'Other work. '.repeat(3200)
+  large.criteria = Array.from({ length: 630 }, (_, i) => 'Another workflow ' + i)
+  const changes = inventory(
+    ['styles.css', 'retry.ts', 'retry.test.ts'].map((path, i) => ({
+      path,
+      status: 'added',
+      changes: 1,
+      patch: '@@ -0,0 +6 @@\n+' + 'x'.repeat([8000, 9600, 4800][i]),
+    })),
+    3,
+    policy,
+  )
+  const review = await analyze({ ...policy.local!, host: 'agent' }, large, changes, async (_, request) => {
+    const { inputs, patches } = JSON.parse(request.prompt)
+    assert.match(inputs.proposal, /Proposal excerpt.*\n## Why\nPrevent duplicate/)
+    assert.equal(inputs.tasks.length, 2)
+    assert.ok(
+      request.jsonSchema &&
+        'properties' in request.jsonSchema &&
+        (request.jsonSchema.properties as Record<string, unknown>).comparison,
+    )
+    assert.deepEqual(
+      patches.slice(0, 2).map((p: { file: number }) => p.file),
+      [1, 2],
+    )
+    assert.ok(Buffer.byteLength(JSON.stringify(request)) <= 32000)
+    return { overview: { text: 'Retries now retain their payment key.', anchor: '1:head:6' }, groups: [] }
+  })
+  assert.equal(review.overview?.anchor.line, 6)
+  assert.match(review.gaps.join(' '), /excerpt of the proposal/)
+})
