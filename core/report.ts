@@ -113,14 +113,15 @@ export function compose(review: Review, previous?: number) {
   }
   if (overview) {
     if (comparison && scope) {
-      summary.push(
-        '**The promise** · ' + safe(comparison.promise) + '  \n**What ships** · ' + safe(comparison.judgment),
-      )
+      summary.push('**The promise** · ' + safe(comparison.promise))
+      if (view.groups.length) rows.push('Assessment · ' + safe(comparison.judgment), '')
+      else summary.push('**What ships** · ' + safe(comparison.judgment))
       rows.push(
         'Decisive task · ' + link(scope.path, head, undefined, comparison.task) + ' · ' + safe(overview.text),
         '',
       )
-    } else summary.push(safe(overview.text))
+    } else if (view.groups.length) rows.push(safe(overview.text), '')
+    else summary.push(safe(overview.text))
     const { file, side, line } = overview.anchor
     rows.push('Overview source · ' + fileLink(file, side, line), '')
   }
@@ -128,7 +129,7 @@ export function compose(review: Review, previous?: number) {
     const { observation, impact, inspect, anchors } = finding
     const first = anchors[0]
     const source = fileLink(first.file, first.side, first.line, true)
-    const text = `**${safe(impact)}**  \n${safe(inspect)}`
+    const text = `**${safe(impact)}**  \n${illustrated ? 'Try this · ' : ''}${safe(inspect)}`
     if (i < 2) summary.push(`${text} · ${source}`)
     else rows.push(text, '')
     const sources = anchors.map((a) => fileLink(a.file, a.side, a.line)).join(' · ')
@@ -136,7 +137,8 @@ export function compose(review: Review, previous?: number) {
   }
   if (challenge && overview) {
     const { file, side, line } = overview.anchor
-    summary.push('**Try this** · ' + safe(challenge) + '  \n' + fileLink(file, side, line, true))
+    if (!view.groups.length)
+      summary.push('**Try this** · ' + safe(challenge) + '  \n' + fileLink(file, side, line, true))
     if (!comparison)
       summary.push(
         scope
@@ -147,7 +149,7 @@ export function compose(review: Review, previous?: number) {
     else if (score.limited) summary.push('Limited CI evidence · Missing checks carry no penalty.')
   }
   const badge = score && achievement(score)
-  if (strength) {
+  if (strength && !view.groups.length) {
     const { file, side, line } = strength.anchor
     summary.push(
       '**' +

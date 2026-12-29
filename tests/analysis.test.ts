@@ -85,6 +85,8 @@ test('oversized standing requirements leave room for changed requirements and us
     for (const name of ['observation', 'impact', 'inspect']) {
       const pattern = new RegExp(fields[name].pattern)
       assert.match('Inspect the retry path.', pattern)
+      assert.match('Try 1.25 and 2.50 dollars.', pattern)
+      assert.doesNotMatch('The first example, i.2.', pattern)
       assert.doesNotMatch('First sentence. Second sentence.', pattern)
       assert.doesNotMatch('The response was cut off in the', pattern)
       assert.doesNotMatch('source/path.ts', pattern)
@@ -185,4 +187,25 @@ test('an overview must be anchored in the submitted patch and cannot disclose so
     assert.ok(review.gaps.length)
     assert.doesNotMatch(JSON.stringify(review), /CANARY/)
   }
+})
+
+test('the prompt identifies allowed changed lines across separate hunks', async () => {
+  const changes = inventory(
+    [
+      {
+        path: 'sample.ts',
+        status: 'modified',
+        changes: 4,
+        patch: '@@ -1,2 +1,3 @@\n keep\n-old\n+one\n+two\n@@ -8,0 +10,1 @@\n+last',
+      },
+    ],
+    1,
+    policy,
+  )
+  let cited
+  await analyze(policy.local, intent, changes, async (_, request) => {
+    cited = JSON.parse(request.prompt).patches[0].cite
+    return {}
+  })
+  assert.deepEqual(cited, ['base:2', 'head:2-3', 'head:10'])
 })

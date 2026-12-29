@@ -177,3 +177,23 @@ test('a concrete amount in the challenge stays intact and prose cannot supply th
   const fake = await sample({ ...output, total: 100 })
   assert.equal(compose(fake).score, undefined)
 })
+
+test('one crucial risk gets one practical check without repeating the challenge', async () => {
+  const review = await sample({
+    ...output,
+    groups: [
+      {
+        severity: 'high',
+        observation: 'Each retry starts over.',
+        inspect: 'Simulate a lost response.',
+        impact: 'Customers could pay twice.',
+        anchors: [anchor],
+      },
+    ],
+  })
+  const visible = compose(review).body.split('<details>')[0]
+  assert.match(visible, /Customers could pay twice/)
+  assert.match(visible, /Simulate a lost response/)
+  assert.doesNotMatch(visible, /connection drops|Reusing the same payment key/)
+  assert.equal(visible.match(/payment.ts#L9/g)?.length, 1)
+})

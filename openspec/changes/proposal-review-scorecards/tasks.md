@@ -5,4 +5,4 @@
 ## 2. Show progress
 
 - [x] 2.1 Render illustrated GitHub feedback and compare sanitized scores across comparable revisions. Test isolation and safety.
-- [ ] 2.2 Add interactive review cards with reduced motion and achievement feedback. Verify layouts, integration and deployment, and document the rubric.
+- [x] 2.2 Add interactive review cards with reduced motion and achievement feedback. Verify layouts, integration and deployment, and document the rubric.
