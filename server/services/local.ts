@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns'
 import { request } from 'node:http'
 import { BlockList } from 'node:net'
-import type { Generate } from '../../core/analysis.ts'
+import type { Local } from '../../core/analysis.ts'
 
 const privateNetworks = new BlockList()
 privateNetworks.addSubnet('10.0.0.0', 8)
@@ -13,7 +13,7 @@ export function isPrivateRuntimeAddress(address: string) {
 }
 
 // No proxy, redirects, API keys, tools or alternate destinations.
-export const generate: Generate = (local, body) =>
+export const generate = (local: Exclude<Local, { host: 'agent' }>, body: string): Promise<unknown> =>
   new Promise((resolve, reject) => {
     const req = request(
       {

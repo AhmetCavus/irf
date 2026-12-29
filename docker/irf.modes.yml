@@ -26,8 +26,11 @@ services:
     environment:
       IRF_MODE: managed
       IRF_CONFIGURATION_DIR: /var/lib/irf
+      IRF_ADMIN_LISTENER: "true"
+      IRF_ADMIN_LAN_IP: ${IRF_ADMIN_LAN_IP:-}
       IRF_WEBHOOK_SECRET: ""
     ports:
-      - "127.0.0.1:8101:4000"
+      - "127.0.0.1:8101:8101"
+      - "${IRF_ADMIN_LAN_IP:-127.0.0.1}:8101:8101"
     volumes:
       - irf-configuration:/var/lib/irf

@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, renameSync, writeFil
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { parsePolicy } from '../../core/policy.ts'
+import { accountSchema } from '../services/account.ts'
 import { appKey } from './github-app.ts'
 
 export const webhookUrl = z.url({ protocol: /^https$/ }).refine((value) => {
@@ -10,13 +11,15 @@ export const webhookUrl = z.url({ protocol: /^https$/ }).refine((value) => {
   return url && !url.hostname.split('.').includes('') && value === url.origin + '/webhook'
 })
 
-const saved = z
-  .strictObject({
-    key: appKey,
-    secret: z.string().min(1),
-    slug: z.string().regex(/^[\w-]+$/),
-    owner: z.string(),
-    url: webhookUrl,
+const connection = z.strictObject({
+  key: appKey,
+  secret: z.string().min(1),
+  slug: z.string().regex(/^[\w-]+$/),
+  owner: z.string(),
+  url: webhookUrl,
+})
+const legacy = connection
+  .extend({
     selection: z
       .strictObject({
         operator: z.string().regex(/^[\w-]+$/),
@@ -31,7 +34,17 @@ const saved = z
       (!item.selection || item.key.appId === item.selection.policy.appId),
   )
 
+const saved = connection
+  .extend({
+    version: z.literal(2),
+    enabled: z.boolean(),
+    webhookConfigured: z.boolean(),
+    account: accountSchema.optional(),
+  })
+  .refine((value) => !value.enabled || (value.account && value.webhookConfigured))
+
 export type Configuration = z.infer<typeof saved>
+export type Legacy = z.infer<typeof legacy>
 
 export function setupStore(directory: string) {
   const info = lstatSync(directory)
@@ -44,13 +57,23 @@ export function setupStore(directory: string) {
       if (!existsSync(file)) return
       const info = lstatSync(file)
       if (!info.isFile() || info.mode & 0o077) throw new Error('Unsafe settings file')
-      return saved.parse(JSON.parse(readFileSync(file, 'utf8')))
+      const value: unknown = JSON.parse(readFileSync(file, 'utf8'))
+      return value && typeof value === 'object' && 'version' in value
+        ? saved.parse(value)
+        : legacy.parse(value)
     },
-    save(config: Configuration) {
+    save(config: Configuration, backup = false) {
       const value = saved.parse(config)
       const temp = join(directory, randomUUID() + '.tmp')
       try {
         writeFileSync(temp, JSON.stringify(value), { flag: 'wx', mode: 0o600, flush: true })
+        if (backup) {
+          const previous = join(directory, 'connection.v1.json')
+          if (!existsSync(previous))
+            writeFileSync(previous, readFileSync(file), { flag: 'wx', mode: 0o600, flush: true })
+          if (!lstatSync(previous).isFile() || !readFileSync(previous).equals(readFileSync(file)))
+            throw new Error('Review previous configuration backup')
+        }
         renameSync(temp, file)
       } finally {
         rmSync(temp, { force: true })

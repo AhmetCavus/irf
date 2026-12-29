@@ -1,7 +1,7 @@
 # GitHub onboarding verification
 
 ```text
-Proposal: openspec/changes/github-onboarding-and-configuration/proposal.md
+Proposal: openspec/changes/archive/2026-12-28-github-onboarding-and-configuration/proposal.md
 Tasks: 1.1, 1.2, 2.1, 2.2, 3.1
 Delivery: final
 Evidence: onboarding tests, public and host type checks, strict OpenSpec validation, Docker and browser exercises

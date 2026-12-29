@@ -30,12 +30,19 @@ test('Octokit checks live author and permission and only edits an App-owned repo
       },
     },
   })
-  const repo = githubRepository(policy, api)
+  let writers = 0
+  const repo = githubRepository(policy, api, async () => {
+    writers++
+    return api
+  })
   assert.ok(await repo.authorized(42, 1))
   assert.equal(await repo.authorized(42, 2), false)
   const id = await repo.reportId(42)
   assert.equal(id, 3)
+  assert.equal(writers, 0)
+  await assert.rejects(githubRepository(policy, api).publish(42, id, marker), /No report publisher/)
   assert.equal(await repo.publish(42, id, marker), 3)
+  assert.equal(writers, 1)
   assert.deepEqual(requests, [
     'GET /issues/comments/1',
     'GET /collaborators/owner/permission',

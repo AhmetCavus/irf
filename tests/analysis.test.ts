@@ -34,8 +34,9 @@ test('V-14 V-15 outage, bounds, invalid anchors and copied source return no mode
   assert.equal(calls, 1)
   for (const change of [
     { anchors: [{ file: 0, side: 'head', line: 4 }] },
-    { impact: 'PRIVATE-CANARY-991' },
+    { impact: 'PRIVATE-CANARY-991.' },
     { extra: 'secret' },
+    { impact: 'Markup <is rejected>' },
   ]) {
     const invalid = await analyze(policy.local, intent, files, async () => ({
       groups: [{ ...concern, ...change }],
@@ -43,7 +44,10 @@ test('V-14 V-15 outage, bounds, invalid anchors and copied source return no mode
     assert.equal(invalid.groups.length, 0)
     assert.ok(invalid.gaps.length)
   }
-  const valid = await analyze(policy.local, intent, files, async () => ({ groups: [concern] }))
+  const valid = await analyze(policy.local, intent, files, async (_, request) => {
+    assert.doesNotMatch(JSON.stringify(request.jsonSchema), /"pattern"/)
+    return { groups: [concern] }
+  })
   assert.deepEqual(valid.examined, [0])
 })
 
@@ -59,4 +63,126 @@ test('V-07 V-08 one-file bypass and mandatory groups expand beyond budget', () =
   const result = focus(changes, analysis, 1)
   assert.deepEqual(result.related, [[0, 1]])
   assert.deepEqual(result.selected, new Set([0, 1, 3]))
+})
+
+test('oversized standing requirements leave room for changed requirements and usable patches', async () => {
+  const shared = 'openspec/specs/large/spec.md'
+  const baseline = new Map(documents)
+  baseline.set(
+    shared,
+    '## Requirements\n### Requirement: Large\n' + '保護'.repeat(12000) + '\n#### Scenario: Common\nStable',
+  )
+  const candidate = new Map(baseline)
+  const changed = 'openspec/specs/small/spec.md'
+  baseline.set(changed, '## Requirements\n### Requirement: Small\nOld text\n#### Scenario: Test\nCheck it')
+  candidate.set(changed, baseline.get(changed)!.replace('Old text', 'New text'))
+  const large = resolve(body, baseline, candidate, policy)
+  const before = structuredClone(large)
+  const local = { host: 'agent' as const, model: 'test', contextBytes: 32000, timeoutMs: 1000 }
+  const review = await analyze(local, large, files, async (_, request) => {
+    const { inputs, patches } = JSON.parse(request.prompt)
+    const fields = JSON.parse(JSON.stringify(request.jsonSchema)).properties.groups.items.properties
+    for (const name of ['observation', 'impact', 'inspect']) {
+      const pattern = new RegExp(fields[name].pattern)
+      assert.match('Inspect the retry path.', pattern)
+      assert.doesNotMatch('First sentence. Second sentence.', pattern)
+      assert.doesNotMatch('The response was cut off in the', pattern)
+      assert.doesNotMatch('source/path.ts', pattern)
+      assert.doesNotMatch('return { data };', pattern)
+    }
+    const wire = JSON.stringify({
+      messages: [{ role: 'user', content: request.prompt }],
+      instructions: request.instructions,
+      jsonSchema: request.jsonSchema,
+    })
+    assert.ok(Buffer.byteLength(wire) <= local.contextBytes)
+    assert.equal(inputs.proposal, large.candidate.proposal)
+    assert.ok(inputs.tasks.length)
+    assert.match(inputs.baseline[0].text, /Old text/)
+    assert.match(inputs.candidate[0].text, /New text/)
+    assert.equal(patches[0].file, 0)
+    return { groups: [concern] }
+  })
+  assert.deepEqual(review.examined, [0])
+  assert.equal(review.issue, 'Specification context reduced')
+  assert.match(review.gaps.join(' '), /baseline and .* candidate requirements/)
+  assert.deepEqual(large, before)
+})
+
+test('an oversized proposal, escaped text and a huge patch cannot crowd out a smaller patch', async () => {
+  const large = structuredClone(intent)
+  large.candidate.proposal = '大"'.repeat(20000)
+  large.criteria = ['\\'.repeat(40000)]
+  const changes = inventory(
+    [
+      { ...files.files[0], patch: '@@ -0,0 +2 @@\n+' + 'x'.repeat(40000) },
+      { ...files.files[0], path: 'other.ts' },
+    ],
+    2,
+    policy,
+  )
+  const review = await analyze(
+    { ...policy.local!, contextBytes: 6000 },
+    large,
+    changes,
+    async (_, request) => {
+      assert.ok(Buffer.byteLength(JSON.stringify(request)) <= 6000)
+      assert.deepEqual(
+        JSON.parse(request.prompt).patches.map((p: { file: number }) => p.file),
+        [1],
+      )
+      return { groups: [{ ...concern, anchors: [{ file: 1, side: 'head', line: 2 }] }] }
+    },
+  )
+  assert.deepEqual(review.examined, [1])
+  assert.match(review.gaps.join(' '), /Proposal omitted/)
+  assert.match(review.gaps.join(' '), /Outside local budget writer.ts/)
+})
+
+test('mixed references retain only supported file sides and disclose incomplete coverage', async () => {
+  const valid = concern.anchors[0]
+  const wrongLine = { ...valid, line: 999 }
+  const wrongSide = { ...valid, side: 'base' }
+  const unknownFile = { ...valid, file: 999 }
+  const result = await analyze(policy.local, intent, files, async () => ({
+    groups: [
+      { ...concern, anchors: [wrongLine, valid] },
+      { ...concern, anchors: [valid, wrongSide] },
+      { ...concern, anchors: [valid, unknownFile] },
+      { ...concern, anchors: [wrongLine] },
+    ],
+  }))
+  assert.deepEqual(result.groups, [concern])
+  assert.deepEqual(result.examined, [0])
+  assert.equal(result.issue, 'Excluded invalid changed-line anchors')
+  assert.match(result.gaps.join(' '), /4 invalid changed-line anchor.*3 unsupported finding/)
+  assert.doesNotMatch(JSON.stringify(result), /999/)
+})
+
+test('partial anchor handling still rejects a response that echoes private source', async () => {
+  const review = await analyze(policy.local, intent, files, async () => ({
+    groups: [
+      concern,
+      { ...concern, observation: 'PRIVATE-CANARY-991.', anchors: [{ file: 0, side: 'head', line: 9 }] },
+    ],
+  }))
+  assert.deepEqual(review.groups, [])
+  assert.deepEqual(review.examined, [])
+  assert.equal(review.issue, 'Rejected model output')
+  assert.doesNotMatch(JSON.stringify(review), /CANARY/)
+})
+
+test('an overview must be anchored in the submitted patch and cannot disclose source', async () => {
+  for (const overview of [
+    { text: 'Checkout retries interrupted payments.', anchor: { file: 0, side: 'head', line: 9 } },
+    { text: 'PRIVATE-CANARY-991.', anchor: concern.anchors[0] },
+    { text: 'One change. A second unrelated sentence.', anchor: concern.anchors[0] },
+    { text: 'Extra words '.repeat(15) + 'end.', anchor: concern.anchors[0] },
+  ]) {
+    const review = await analyze(policy.local, intent, files, async () => ({ overview, groups: [] }))
+    assert.equal(review.overview, undefined)
+    assert.equal(review.examined.length, 0)
+    assert.ok(review.gaps.length)
+    assert.doesNotMatch(JSON.stringify(review), /CANARY/)
+  }
 })

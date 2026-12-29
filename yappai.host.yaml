@@ -3,7 +3,9 @@ name: Intelligent Review Focus
 slug: irf
 type: app
 category: hosted-app
-description: Manual, proposal-bound GitHub reviews in Observe mode.
+description: Manual GitHub reviews across repositories. Open the private workspace in managed mode.
+# Yoster opens this address in the operator's browser. Remote operators can use an SSH tunnel or the optional LAN address.
+publicUrl: http://127.0.0.1:8101/setup
 composeFile: docker/docker-compose.yml
 composeEnvFile: .env
 services:
@@ -25,8 +27,9 @@ actions:
   delete: false
 yappio:
   enabled: true
-  serverUrl: http://irf:4000
+  serverUrl: http://127.0.0.1:8101
   managementUrl: http://irf:4000
+  # IRF serves its own workspace at /setup.
   admin:
     enabled: false
     mode: shared-admin

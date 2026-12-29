@@ -2,5 +2,8 @@
   "name": "irf-host",
   "private": true,
   "type": "module",
-  "dependencies": { "yappio": "2.4.0" }
+  "dependencies": {
+    "yappio": "2.4.0",
+    "yappio-ai": "1.1.0"
+  }
 }

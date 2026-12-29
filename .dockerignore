@@ -9,5 +9,10 @@
 !server/models/*.ts
 !server/repositories/*.ts
 !server/services/*.ts
-!server/admin/*
+!server/admin/*.ts
+!server/admin/*.html
+!server/admin/*.css
 !server/public/github-return.html
+!admin/package*.json
+!admin/*.ts
+!admin/*.tsx

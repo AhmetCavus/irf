@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs'
-import type { ServerResponse } from 'node:http'
+import { createServer, type ServerResponse, type RequestListener } from 'node:http'
+import { once } from 'node:events'
+import { adminRoute, requestOrigin } from '../services/admin-access.ts'
+import { isPrivateRuntimeAddress } from '../services/local.ts'
 import { retrieveProfileFromToken, type YappioServer } from 'yappio'
+import { view } from '../repositories/administration.ts'
 import { SetupError } from '../repositories/github-app.ts'
 import type { onboarding } from '../services/onboarding.ts'
 
@@ -20,38 +24,57 @@ async function administrator(request: Request) {
   }
 }
 
-export function adminOrigin(value: string) {
-  const url = new URL(value)
-  if (
-    value !== url.origin ||
-    (url.protocol !== 'https:' &&
-      !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))
-  ) {
-    throw new Error('Use a private HTTPS origin or loopback HTTP for IRF_ADMIN_ORIGIN.')
+// Serve only the private workspace through the published Docker port. Reuse
+// the same Yappio application, authentication and request parsing as the API.
+export async function listenForAdmins(server: YappioServer, origins: Map<string, string>) {
+  function isHandler(value: unknown): value is RequestListener {
+    return typeof value === 'function'
   }
-  return url.origin
+  if (!isHandler(server)) throw Error('Missing Yappio request handler')
+  const listener = createServer((req, res) => {
+    const ip = req.socket.remoteAddress?.replace(/^::ffff:/, '') ?? ''
+    if ((ip !== '127.0.0.1' && !isPrivateRuntimeAddress(ip)) || !requestOrigin(origins, req)) {
+      res.writeHead(403).end()
+      return
+    }
+    if (req.method === 'GET' && req.url === '/') {
+      res.writeHead(302, { Location: '/setup' }).end()
+      return
+    }
+    if (!adminRoute(req)) {
+      res.writeHead(404).end()
+      return
+    }
+    server(req, res)
+  })
+  listener.listen(8101, '0.0.0.0')
+  await once(listener, 'listening')
 }
 
-export function setupController(server: YappioServer, setup: ReturnType<typeof onboarding>, origin: string) {
-  const host = new URL(origin).host
+export function setupController(
+  server: YappioServer,
+  setup: ReturnType<typeof onboarding>,
+  origins: Map<string, string>,
+) {
   function privateRequest(req: Request, res: ServerResponse) {
     res.removeHeader('Access-Control-Allow-Origin')
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com; object-src 'none'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://github.com; object-src 'none'",
     )
-    if (req.headers.host !== host || (req.method === 'POST' && req.headers.origin !== origin)) {
+    const origin = requestOrigin(origins, req)
+    if (!origin) {
       res.writeHead(403).end()
-      return false
+      return undefined
     }
-    return true
+    return origin
   }
 
   for (const [path, name, mime] of [
     ['/setup', 'index.html', 'text/html'],
-    ['/setup.js', 'setup.js', 'text/javascript'],
+    ['/setup.js', 'dist/setup.js', 'text/javascript'],
     ['/setup.css', 'setup.css', 'text/css'],
   ]) {
     const source = readFileSync(new URL('./' + name, import.meta.url))
@@ -61,12 +84,19 @@ export function setupController(server: YappioServer, setup: ReturnType<typeof o
     })
   }
   server.post('/setup/api', async (req: Request, res: ServerResponse) => {
-    if (!privateRequest(req, res)) return
+    const origin = privateRequest(req, res)
+    if (!origin) return
     const admin = await administrator(req)
     if (!admin) return res.writeHead(403).end()
     res.setHeader('Content-Type', 'application/json')
     try {
-      res.end(JSON.stringify(await setup.run(req.body, admin, origin)))
+      res.end(
+        JSON.stringify(
+          req.body?.action === 'view'
+            ? await view(setup, req.body)
+            : await setup.run(req.body, admin, origin),
+        ),
+      )
     } catch (error) {
       const message = error instanceof SetupError ? error.message : 'Configuration unavailable.'
       res.writeHead(400).end(JSON.stringify({ error: message }))

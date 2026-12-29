@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { webhook } from '../services/webhook.ts'
 
-export function webhookController(receive: ReturnType<typeof webhook>) {
+export function webhookController(
+  receive: (raw: Buffer, signature: string, event: string, delivery: string) => Promise<number>,
+) {
   return async (request: IncomingMessage & { rawBody?: Buffer }, response: ServerResponse) => {
     const header = (name: string) => {
       const value = request.headers[name]
