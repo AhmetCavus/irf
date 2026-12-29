@@ -1,6 +1,6 @@
 import type { Analysis } from './analysis.ts'
 import type { Evidence } from './evidence.ts'
-import { evaluate, achievement, dimensions, ratings, rubric, type Score } from './score.ts'
+import { evaluate, adjustmentText, achievement, dimensions, ratings, rubric, type Score } from './score.ts'
 import { focus } from './focus.ts'
 import type { Inventory } from './inventory.ts'
 import { changedScenarios, evolution, repair, type Intent, type Requirement } from './specification.ts'
@@ -50,7 +50,9 @@ function fileProgress(included: number, total: number) {
 
 // Keep optional checks about the product. Always surface a material risk.
 function practical(check: string) {
-  return !/\b(?:file \d+|scenario text|checklist|specification|proposal|task \d+|assertions?|the (?:patch|diff)|test coverage)\b/i.test(
+  if (/^(?:try|check|test|verify)(?: it| this)?(?: in the (?:app|product|application))?[.!]$/i.test(check))
+    return false
+  return !/\b(?:file \d+|scenario text|supplied evidence|spec change|checklist|specification|proposal|task \d+|assertions?|the (?:patch|diff)|test coverage)\b/i.test(
     check,
   )
 }
@@ -60,7 +62,8 @@ const artwork =
   'https://raw.githubusercontent.com/AhmetCavus/irf/b25ce1011788f6dfe6087c366567b7f295b8a6a1/docs/artwork/review.svg'
 
 export function compose(review: Review, previous?: number) {
-  const evaluation = evaluate(review)
+  const evaluation: Score | undefined = evaluate(review)
+  if (evaluation?.adjustment) previous = undefined
   const score: Score | undefined = evaluation && { ...evaluation, previous }
 
   const { inventory, analysis, intent, head, base, target, pr } = review
@@ -108,12 +111,21 @@ export function compose(review: Review, previous?: number) {
     }
   }
   if (card) {
-    const { file, side, line } = card.anchor
-    summary.push(safe(card.recap))
-    summary.push('**Start here** · ' + fileLink(file, side, line, true) + '  \n' + safe(card.why))
+    if (card.foundation) {
+      const {
+        anchor: { file, side, line },
+        recap,
+        why,
+      } = card.foundation
+      summary.push(safe(recap))
+      summary.push('**Start here** · ' + fileLink(file, side, line, true) + '  \n' + safe(why))
+    }
     const rated = score?.values ?? ratings(review)
     if (rated) {
-      if (score?.limited) title += ' · Scoped'
+      if (score?.adjustment) {
+        title += ' · Partial'
+        summary.push('**Score calculation** · ' + adjustmentText(score))
+      } else if (score?.limited) title += ' · Scoped'
       summary.push(
         '| ' +
           dimensions.map((d) => d.title + ' (' + d.weight + '%)').join(' | ') +
@@ -143,17 +155,17 @@ export function compose(review: Review, previous?: number) {
   }
   if (
     scenario &&
-    (!card ||
-      scenario.outcome === 'harm' ||
+    (scenario.outcome === 'harm' ||
       (!inventory.files[scenario.anchor.file].governance && practical(scenario.check)))
   ) {
     const { file, side, line } = scenario.anchor
-    if (!card) {
+    if (!card && !/\b(?:my review|the review|supplied evidence)\b/i.test(scenario.question)) {
       title = safe(scenario.question)
       summary.push(safe(scenario.observation))
     } else if (scenario.outcome === 'harm') summary.push('**' + safe(scenario.observation) + '**')
     const label = { supported: 'Try it', uncertain: 'Worth checking', harm: 'Reproduce' }[scenario.outcome]
-    const same = card && file === card.anchor.file && side === card.anchor.side && line === card.anchor.line
+    const origin = card?.foundation?.anchor
+    const same = origin && file === origin.file && side === origin.side && line === origin.line
     summary.push(
       '**' + label + '** · ' + safe(scenario.check) + (same ? '' : ' · ' + fileLink(file, side, line, true)),
     )
@@ -199,8 +211,10 @@ export function compose(review: Review, previous?: number) {
       )
     else if (score?.limited) rows.push('Test evidence is limited.')
   }
+  if (!card && scenario && !summary.length)
+    summary.push('IRF could not verify a practical check for this change.')
   if (card && analysis.issue === 'Cross-file assessment unavailable')
-    summary.push('IRF could not verify the combined result. Score withheld.')
+    summary.push('IRF could not verify the combined result.')
   if (card && challenge && practical(challenge) && !view.groups.length)
     summary.push('**Try this** · ' + safe(challenge))
   const badge = score && achievement(score)
@@ -218,7 +232,11 @@ export function compose(review: Review, previous?: number) {
   if (!view.groups.length && !illustrated && !scenario) {
     if (analysis.issue === 'Cross-file assessment unavailable') {
       summary.push('IRF could not verify the combined result. Retry with `/irf review`.')
-    } else if (!analysis.examined.length || analysis.issue === 'Excluded invalid changed-line anchors') {
+    } else if (
+      !analysis.examined.length ||
+      analysis.issue === 'Excluded invalid changed-line anchors' ||
+      analysis.issue === 'Incomplete review passes'
+    ) {
       if (!intent.scopeIssue && intent.gaps.includes(repair))
         summary.push('Link the proposal and tasks in the PR description.')
       if (analysis.issue === 'Excluded invalid changed-line anchors')

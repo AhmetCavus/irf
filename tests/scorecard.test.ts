@@ -133,7 +133,9 @@ test('tests, imports, missing lines, metadata and copied identifiers cannot beco
   ]) {
     const { report } = await sample(bad)
     assert.doesNotMatch(report.body, /Start here|persistIdempotencyKey/)
-    assert.equal(report.score, undefined)
+    assert.equal(report.score?.values.reliability, null)
+    assert.equal(report.score?.adjustment?.missingWeight, 35)
+    assert.equal(report.score?.total, 53)
     assert.match(report.body, /Full diff/)
   }
 })
@@ -154,7 +156,7 @@ test('unavailable target evidence stays unrated and never shares deltas with a d
     null,
   )
   review.analysis.examined = [0]
-  assert.equal(compose(review).score, undefined)
+  assert.equal(compose(review).score?.total, 29)
 })
 
 test('architectural sources are selected from the pinned tree and stay relevant to changed code', () => {
@@ -229,16 +231,17 @@ test('removed logic links to the prior path on the merge base and a changed revi
   )
 })
 
-test('missing images limit a scoped score, missing text or failed comparison withholds it', async () => {
+test('images are neutral, missing text reduces coverage and failed synthesis reduces the score', async () => {
   const { review } = await sample()
   const withFile = (path: string) =>
     inventory([...inv.files, { path, status: 'added', changes: 0 }], 4, policy)
   const result = compose({ ...review, inventory: withFile('sample.png') })
   assert.equal(result.score?.limited, true)
   assert.match(result.body, /3 of 3 available text patches across 4 files/)
-  assert.equal(compose({ ...review, inventory: withFile('sample.ts') }).score, undefined)
+  assert.equal(compose({ ...review, inventory: withFile('sample.ts') }).score?.total, 59)
   review.analysis.issue = 'Cross-file assessment unavailable'
-  assert.equal(compose(review).score, undefined)
+  assert.equal(compose(review).score?.total, 71)
+  assert.match(compose(review).body, /79 × 90% for incomplete comparison = 71/)
 })
 
 test('the recap favors a selection handler over markup, independent of the combined assessment', async () => {
@@ -279,17 +282,18 @@ test('the recap favors a selection handler over markup, independent of the combi
   const result = compose({ ...review, analysis, inventory: ui })
   assert.match(result.body, /Start here.*selection.tsx:14/)
   assert.match(result.body, /could not verify the combined result/)
-  assert.equal(result.score, undefined)
+  assert.equal(result.score?.total, 32)
+  assert.doesNotMatch(result.body, /Score withheld/)
 })
 
-test('missing proposal support withholds the total but preserves independent ratings and critical evidence', async () => {
+test('missing proposal support reduces the total but preserves independent ratings and critical evidence', async () => {
   const { review } = await sample()
   const { analysis } = review
   assert.ok(analysis.card)
   analysis.card.proposal = undefined
   const report = compose(review)
-  assert.equal(report.score, undefined)
-  assert.match(report.body, /Unscored/)
+  assert.equal(report.score?.total, 39)
+  assert.match(report.body, /39\/100 · Partial/)
   assert.match(report.body, /Unrated \| 75 \| 50/)
   analysis.groups = [
     {
@@ -313,7 +317,8 @@ test('process descriptions and unsupported tasks cannot justify a proposal grade
     { ...proposal, reason: 'The user provided a patch set for review.' },
   ]) {
     const { report } = await sample({}, target, design, match)
-    assert.equal(report.score, undefined)
+    assert.equal(report.score?.values.delivery, null)
+    assert.equal(report.score?.total, 39)
     assert.doesNotMatch(report.body, /patch set|Task 1.3/)
     assert.match(report.body, /Proposal match unrated/)
   }
@@ -332,8 +337,161 @@ test('process-only suggestions stay out of the recap without suppressing a real 
   }
   review.analysis.scenario = scenario
   assert.doesNotMatch(compose(review).body, /Compare the assertions|Worth checking/)
+  review.analysis.scenario = { ...scenario, check: 'Try in the product.' }
+  assert.doesNotMatch(compose(review).body, /Try in the product|Worth checking/)
   review.analysis.scenario = { ...scenario, check: 'Retry the same payment after a timeout.' }
   assert.match(compose(review).body, /Worth checking.*Retry the same payment/)
   review.analysis.scenario = { ...scenario, outcome: 'harm' }
   assert.match(compose(review).body, /Customers may pay twice/)
+})
+
+test('a transient outage recovers without penalty and a persistent outage in one dimension leaves the others intact', async () => {
+  for (const persistent of [false, true]) {
+    let calls = 0
+    const stages: string[] = []
+    const analysis = await reviewPull(
+      local,
+      intent,
+      inv,
+      async (_, input) => {
+        const { stage } = JSON.parse(input.prompt)
+        if (stage === 'Business logic') {
+          if (++calls === 1 || persistent) throw Error('private error')
+          return primary
+        }
+        if (stage === 'Proposal match') return proposal
+        if (stage === 'Architecture match') return design
+        return { overview: { text: 'Retries now retain the payment key.', anchor: '0:head:2' }, groups: [] }
+      },
+      async (step) => {
+        stages.push(step.stage)
+        return true
+      },
+      target,
+    )
+    assert.ok(analysis)
+    assert.deepEqual(stages, [
+      'Reviewing changes',
+      'Business logic',
+      'Business logic',
+      'Proposal match',
+      'Architecture match',
+    ])
+    const { review } = await sample()
+    const result = compose({ ...review, analysis, gaps: ['CI observations unavailable'] })
+    assert.equal(result.score?.total, persistent ? 53 : 79)
+    assert.equal(result.score?.adjustment?.missingWeight, persistent ? 35 : undefined)
+    assert.equal(result.score?.values.reliability, persistent ? null : 75)
+    assert.doesNotMatch(result.body, /private error/)
+  }
+})
+
+test('no validated ratings means no invented score and a failed review cannot present an all-clear', async () => {
+  const { review } = await sample()
+  const analysis = await reviewPull(
+    local,
+    intent,
+    inv,
+    async () => {
+      throw Error('offline')
+    },
+    async () => true,
+    target,
+  )
+  assert.ok(analysis)
+  const result = compose({ ...review, analysis })
+  assert.equal(result.score, undefined)
+  assert.match(result.body, /Incomplete analysis/)
+  assert.doesNotMatch(result.body, /no high-impact|offline|\/100/)
+})
+
+test('failed implementation fallback omits process-only feedback and cannot earn a comparable history record', async () => {
+  const { review } = await sample()
+  review.analysis.scenario = {
+    question: 'Does my review have a renderer implementation?',
+    observation: 'The test contains assertions.',
+    scenario: 'Lost receipt',
+    task: '1.2',
+    outcome: 'uncertain',
+    anchor: { file: 1, side: 'head', line: 7 },
+    check: 'Compare the spec change and the test assertions against the supplied evidence.',
+  }
+  review.analysis.examined = [1, 2]
+  review.analysis.issue = 'Incomplete review passes'
+  review.analysis.gaps = ['Implementation unavailable']
+  const result = compose(review, 9)
+  assert.equal(result.score?.total, 53)
+  assert.doesNotMatch(result.body, /Does my review|Compare the spec|Level up/)
+  const stored = history(
+    {
+      key: '42',
+      generation: 1,
+      pr: 42,
+      revision: 'a',
+      attempt: 1,
+      state: 'queued',
+      due: 0,
+      deliveries: [],
+      requestedAt: 1,
+    },
+    review,
+    result,
+    policy,
+    1,
+    1,
+  )
+  assert.equal(stored.scoreBasis, undefined)
+  assert.equal(stored.score?.adjustment?.reviewed, 2)
+  review.analysis.card = null
+  assert.doesNotMatch(compose(review).body, /Does my review|Compare the spec|no high-impact/)
+})
+
+test('an oversized implementation keeps only real changed lines in its limited scorecard', async () => {
+  const lines = Array.from({ length: 220 }, (_, i) => '+savePayment(' + i + ') // ' + 'x'.repeat(175))
+  const big = inventory(
+    [
+      {
+        status: 'added',
+        path: 'large.ts',
+        changes: lines.length,
+        patch: '@@ -0,0 +1,220 @@\n' + lines.join('\n'),
+      },
+    ],
+    1,
+    policy,
+  )
+  let checked = false
+  const analysis = await reviewPull(
+    local,
+    intent,
+    big,
+    async (_, input) => {
+      const { stage, patches, observations } = JSON.parse(input.prompt)
+      if (stage === 'Comparing results')
+        return { overview: { text: 'Retries retain the key.', anchor: observations[0].anchor }, groups: [] }
+      if (stage === 'Implementation')
+        return {
+          fact: 'Orders keep their payment keys.',
+          consequence: 'The bank can recognize duplicates.',
+          anchor: patches[0].cite[0],
+          outcome: 'observed',
+        }
+      if (stage === 'Business logic') {
+        checked = true
+        assert.ok(Buffer.byteLength(JSON.stringify(input)) <= local.contextBytes)
+        assert.match(patches[0].patch, /Selected changes only/)
+        for (const ref of patches[0].cite) assert.ok(patches[0].patch.includes(ref + ' +savePayment('))
+        return { ...primary, anchor: patches[0].cite[0] }
+      }
+      return proposal
+    },
+    async () => true,
+    new Map(),
+  )
+  assert.ok(checked && analysis?.card?.foundation)
+  assert.ok(analysis.card.limited)
+  const { review } = await sample()
+  const result = compose({ ...review, analysis, inventory: big })
+  assert.equal(result.score?.total, 79)
+  assert.match(result.body, /88 × 90% for incomplete comparison = 79/)
 })

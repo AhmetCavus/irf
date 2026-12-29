@@ -28,3 +28,9 @@
 - [x] 6.1 Select and validate a central implementation line separately from findings. Give the reader a recap and an explanation of how the change works.
 - [x] 6.2 Evaluate proposal match, business logic and architecture match using bounded local requests and target evidence. Version score comparisons and keep prior cards readable.
 - [x] 6.3 Verify coverage, safety, concise publication and private progress. Document the rubric and replay without publishing.
+
+## 7. Recover incomplete passes
+
+- [x] 7.1 Retry failed requests within budget, isolate rejected batches and preserve valid evidence, progress and cancellation.
+- [x] 7.2 Assess available implementation independently, calculate a transparent reduced total from supported ratings and remove process questions from fallback reports.
+- [x] 7.3 Exercise the failed two-file batch and verify the deployed behavior privately without changing GitHub comments.

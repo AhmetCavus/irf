@@ -14,64 +14,99 @@ export const dimensions = [
   { key: 'engineering', title: 'Architecture match', weight: 25 },
 ] as const
 
-export function ratings({ analysis, inventory, intent, gaps }: Review) {
-  const card = analysis.card
-  if (
-    !card ||
-    !intent.scope ||
-    card.limited ||
-    gaps.length ||
-    inventory.total !== inventory.files.length ||
-    inventory.files.some(
-      (f) =>
-        !analysis.examined.includes(f.index) &&
-        !(f.unavailable && /\.(?:png|jpe?g|gif|webp|ico)$/i.test(f.path)),
-    ) ||
-    (analysis.issue && analysis.issue !== 'Specification context reduced') ||
-    intent.gaps.some((g) => !g.startsWith('Map acceptance criteria for task '))
+type Adjustment = {
+  base: number
+  reviewed: number
+  expected: number
+  incompleteComparison: boolean
+  missingWeight: number
+}
+
+export function adjustmentText(score: Score) {
+  const change = score.adjustment
+  if (!change) return ''
+  const { base, reviewed, expected, incompleteComparison, missingWeight } = change
+  const factors = [String(base)]
+  if (reviewed < expected) factors.push(reviewed + '/' + expected + ' text patches')
+  if (incompleteComparison) factors.push('90% for incomplete comparison')
+  return (
+    factors.join(' × ') +
+    (factors.length > 1 ? ' = ' + score.total : '') +
+    (missingWeight ? ' · ' + missingWeight + '% unrated' : '')
   )
+}
+
+export function ratings({ analysis, intent }: Review) {
+  const card = analysis.card
+  if (!card || !intent.scope || intent.gaps.some((g) => !g.startsWith('Map acceptance criteria for task ')))
     return
   const serious = analysis.groups.some((g) => g.severity === 'high')
   const proposal = card.proposal?.rating
+  const logic = card.foundation?.rating
   const architecture = card.architecture?.rating
   return {
     delivery: !proposal || proposal === 'unknown' ? null : points[proposal],
-    reliability: card.rating === 'unknown' ? null : Math.min(points[card.rating], serious ? 50 : 100),
+    reliability: !logic || logic === 'unknown' ? null : Math.min(points[logic], serious ? 50 : 100),
     engineering: !architecture || architecture === 'unknown' ? null : points[architecture],
+    tests: null,
   }
 }
 
 function scopedScore(review: Review) {
   const { analysis, inventory, intent, evidence } = review
-  const rated = ratings(review)
-  if (!rated || !intent.scope || rated.delivery === null || rated.reliability === null) return
-  const values = {
-    delivery: rated.delivery,
-    reliability: rated.reliability,
-    engineering: rated.engineering,
-    tests: null,
-  }
+  const card = analysis.card
+  const values = ratings(review)
+  if (!values || !intent.scope || !card) return
   const serious = analysis.groups.some((g) => g.severity === 'high')
   const passed = evidence.filter((e) => e.state === 'verified').length
   const failed = evidence.filter((e) => e.state === 'failed').length
+  // An absent architecture baseline is neutral. A failed assessment leaves
+  // the category unrated and its points unearned, without implying a defect.
   let sum = 0,
-    weight = 0
+    weight = 0,
+    missingWeight = 0
   for (const item of dimensions) {
     const value = values[item.key]
-    if (value === null) continue
-    sum += value * item.weight
+    if (item.key === 'engineering' && value === null && !card.architectureFailed) continue
     weight += item.weight
+    if (value === null) missingWeight += item.weight
+    else sum += value * item.weight
   }
+  if (weight === missingWeight) return
+  const text = inventory.files.filter(
+    (f) => !(f.unavailable && /\.(?:png|jpe?g|gif|webp|ico)$/i.test(f.path)),
+  )
+  const expected = text.length + Math.max(0, inventory.total - inventory.files.length)
+  if (!expected) return
+  const examined = new Set(analysis.examined)
+  const reviewed = text.filter((f) => !f.unavailable && examined.has(f.index)).length
+  const incompleteComparison =
+    card.limited ||
+    review.gaps.some((gap) => gap !== 'CI observations unavailable') ||
+    Boolean(
+      analysis.issue &&
+        analysis.issue !== 'Specification context reduced' &&
+        (analysis.issue !== 'Incomplete review passes' || reviewed === expected),
+    ) ||
+    analysis.gaps.includes('Not all observations fit the comparison')
+  const base = Math.round(sum / weight)
+  const adjustment =
+    reviewed < expected || incompleteComparison || missingWeight
+      ? { base, reviewed, expected, incompleteComparison, missingWeight }
+      : undefined
   return {
     version: 2 as const,
     values,
     passed,
     failed,
     serious,
-    total: Math.round(sum / weight),
+    adjustment,
+    total: Math.round(((base * reviewed) / expected) * (incompleteComparison ? 0.9 : 1)),
     limited:
+      Boolean(adjustment) ||
       weight < 100 ||
       intent.scope.delivery === 'partial' ||
+      review.gaps.length > 0 ||
       inventory.gaps.length > 0 ||
       analysis.gaps.length > 0 ||
       intent.gaps.length > 0 ||
@@ -131,19 +166,31 @@ export function evaluate(review: Review) {
   }
 }
 
-export type Score = NonNullable<ReturnType<typeof evaluate>> & { previous?: number; version?: 2 }
+export type Score = NonNullable<ReturnType<typeof evaluate>> & {
+  previous?: number
+  version?: 2
+  adjustment?: Adjustment
+}
 
 export function achievement(score: Score) {
-  if (score.serious || score.failed || score.values.delivery < 75) return
+  if (
+    score.adjustment ||
+    score.serious ||
+    score.failed ||
+    score.values.delivery === null ||
+    score.values.delivery < 75
+  )
+    return
   if (score.previous !== undefined && score.total > score.previous) return 'Level up'
   if (score.version === 2)
     return score.values.delivery === 100 &&
-      score.values.reliability >= 75 &&
+      (score.values.reliability ?? 0) >= 75 &&
       score.values.engineering === 100 &&
       !score.limited
       ? 'Strong match'
       : undefined
   if (score.values.delivery === 100 && score.values.tests === 100 && !score.limited)
     return 'Promise backed by tests' as const
-  if (score.values.reliability === 100 && score.values.engineering >= 75) return 'Resilient design' as const
+  if (score.values.reliability === 100 && (score.values.engineering ?? 0) >= 75)
+    return 'Resilient design' as const
 }

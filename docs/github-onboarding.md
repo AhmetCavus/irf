@@ -62,13 +62,13 @@ The connection name is the only setting the administrator needs in IRF. Keys and
 
 Use **Dashboard** or **Reviews → Pending** to see the current step, such as **Tests · Pass 3 of 5**. The bar counts finished passes. One initial request handles changes that fit together. If patches would be left out, IRF reviews related changes in sequence, then compares the observations across implementation, user experience, tests and supporting changes. Only the combined report goes to GitHub. No new command or agent configuration is needed.
 
-A review can take several minutes. Each request uses the configured local limits. IRF splits large patches and allows up to 32 analysis passes, one comparison and up to three assessments for the recap and ratings. IRF rechecks authorization between requests and keeps intermediate observations in memory. A file counts toward coverage when all its parts were included in passes with validated results. This measures coverage, not correctness. Screenshots without text patches, missing context, failed requests and work beyond the limits can leave a review incomplete.
+A review can take several minutes. Each request uses the configured local limits. IRF splits large patches and allows up to 32 analysis passes, one comparison and up to three assessments for the recap and ratings. IRF retries a failed request once. If a batch still fails, IRF splits it into smaller groups within the same pass budget. The pass count can grow during recovery. IRF rechecks authorization between requests and keeps intermediate observations in memory. A file counts toward coverage when all its parts were included in passes with validated results. This measures coverage, not correctness. Screenshots without text patches, missing context, failed requests and work beyond the limits can leave a review incomplete.
 
 ## Read a review
 
 Read the recap first. **Start here** takes you to the changed implementation line that the reviewer thinks best explains the PR. The next sentence explains its role. The link opens the exact reviewed revision, or the merge base for a deletion. IRF checks the location against submitted lines and can show it even when the reviewer found no defect. The selection is a judgment call. Check the surrounding code, especially when behavior spans several files.
 
-A separate check can help you reproduce a consequential risk or verify a key assumption. If the combined assessment fails, IRF can still show a supported recap and will flag the missing comparison.
+A separate check can help you reproduce a consequential risk or verify a key assumption. If the combined assessment fails, IRF can still show a supported recap and a reduced score.
 
 The whole comment fits within 2,000 characters, including **Review details**. Open those details for scope, material warnings and coverage limits. IRF keeps the complete inventory and CI evaluation internally. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
 
@@ -95,9 +95,14 @@ Ask for a fresh review with `/irf review` after updating the PR. When neither so
 
 The local reviewer assigns each rating. IRF converts broken, weak, mixed, sound and strong to 0, 25, 50, 75 and 100. A supported high-impact risk caps business logic at 50. CI results appear separately. Formatting, missing tests and unchecked boxes carry no automatic penalty.
 
-For architecture, IRF reads bounded excerpts from the pinned target branch. It selects up to twelve relevant guidance files (including AGENTS.md, architecture documentation and decision records) and up to two prior implementations. **Review details** links to the selected source. An unsupported architecture rating appears as **Unrated**. IRF divides the weighted sum by the rated weights and rounds to the nearest point.
+For architecture, IRF reads bounded excerpts from the pinned target branch. It selects up to twelve relevant guidance files (including AGENTS.md, architecture documentation and decision records) and up to two prior implementations. **Review details** links to the selected source. An unsupported architecture rating appears as **Unrated**.
 
-An overall score requires a verified implementation citation, proposal and business ratings, successful comparison and coverage of the available text changes. When only one rating lacks support, the others can still appear. The proposal explanation cites a task from the selected scope. A **Scoped** score can cover a partial delivery or have limits such as missing screenshot patches or reduced specification context. Inspect the coverage details before using it. When a text patch is missing or the implementation cannot fit the scoring request, IRF withholds the score.
+A **Scoped** score can cover a partial delivery, missing screenshot patches or reduced specification context. A **Partial** score means the review could not finish one or more checks. IRF evaluates available implementation patches independently of rejected observations. Successful retries restore full credit.
+
+- A failed rating stays **Unrated** and earns no points. Missing architecture guidance is neutral. IRF rounds the points earned across applicable categories to the nearest integer.
+- IRF multiplies those points by completed text coverage. For example, 75 points with 8 of 10 text patches reviewed gives **60/100**. Missing text patches count against coverage. Unavailable images and missing CI checks do not.
+- If the comparison across files failed, required context was missing or the implementation assessment only fit excerpts, IRF also applies a single 10% reduction and rounds the final result. An isolated failed batch incurs only the coverage reduction if synthesis otherwise succeeded.
+- IRF shows the calculation in GitHub and the private score breakdown. Partial scores are excluded from badges and revision comparisons. Without a verified scope or any supported rating, IRF cannot assign a score. A stale revision or lost authorization still cancels publication.
 
 **Dashboard** shows the latest retained review. In **Reviews**, expand a card to inspect the breakdown. A delta requires a different scored revision of the same PR with a matching rubric, scope, target, policy, specification and comparable evidence. Older scored reviews keep their original categories. A higher score can earn a badge. Check the fix yourself before approving. IRF keeps no developer ranking.
 

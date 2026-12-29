@@ -247,8 +247,13 @@ export async function reviewChanges(
   const plan = prepareRequest(local, intent, inventory)
   const available = inventory.files.filter((f) => !f.unavailable).length
   if (plan.files.length === available) {
-    if (!(await checkpoint({ stage: 'Reviewing changes', current: 1, total: 1 }))) return null
-    return analyze(local, intent, inventory, generate, plan)
+    const step = { stage: 'Reviewing changes', current: 1, total: 1 } as const
+    if (!(await checkpoint(step))) return null
+    const first = await analyze(local, intent, inventory, generate, plan)
+    if (first.examined.length || !first.bytes) return first
+    if (!(await checkpoint(step))) return null
+    const second = await analyze(local, intent, inventory, generate, { ...plan, body: retry(plan.body) })
+    return { ...second, bytes: first.bytes + second.bytes, elapsed: Date.now() - start }
   }
   const budget = local.contextBytes - 256
   const { batches, skipped } = planBatches(inventory, plan.inputs, budget)
@@ -256,11 +261,12 @@ export async function reviewChanges(
   const sources = new Map<Note, Part[]>()
   const submitted = new Set<number>()
   const gaps = [...plan.contextGaps]
-  const total = batches.length + 1
+  let total = batches.length + 1
   let sent = 0
   for (const [index, pass] of batches.entries()) {
     const step = { stage: pass.stage, current: index + 1, total }
     let accepted = false
+    let failure = 'Rejected pass observation'
     for (let attempt = 0; attempt < 2; attempt++) {
       if (!(await checkpoint(step))) return null
       for (const part of pass.parts) submitted.add(part.file)
@@ -279,13 +285,27 @@ export async function reviewChanges(
           accepted = true
           break
         }
-        if (attempt) gaps.push('Rejected pass observation')
+        failure = 'Rejected pass observation'
       } catch {
-        gaps.push('Local pass failed or timed out')
-        break
+        failure = 'Local pass failed or timed out'
       }
     }
-    if (!accepted) for (const part of pass.parts) skipped.add(part.file)
+    if (accepted) continue
+    // Isolate failures without consuming slots reserved for the remaining files.
+    // Rebuild each citation set and check the new requests against the same budget.
+    if (pass.parts.length > 1 && batches.length + 2 <= maxPasses) {
+      const mid = Math.ceil(pass.parts.length / 2)
+      const smaller = [pass.parts.slice(0, mid), pass.parts.slice(mid)].map((parts) =>
+        batch(pass.stage, parts, plan.inputs),
+      )
+      if (smaller.every((child) => bytes(child.body) <= budget)) {
+        batches.splice(index + 1, 0, ...smaller)
+        total += smaller.length
+        continue
+      }
+    }
+    gaps.push(pass.stage + ' · ' + failure)
+    for (const part of pass.parts) skipped.add(part.file)
   }
   if (skipped.size) gaps.push('Incomplete text patches: ' + skipped.size)
   const examined = [...submitted].filter((file) => !skipped.has(file))
@@ -320,7 +340,9 @@ export async function reviewChanges(
   let result = await compare(body)
   if (
     !result.examined.length &&
-    (result.issue === 'Rejected model output' || result.issue === 'Excluded invalid changed-line anchors')
+    (result.issue === 'Rejected model output' ||
+      result.issue === 'Excluded invalid changed-line anchors' ||
+      result.issue === 'Local endpoint failed or timed out')
   ) {
     if (!(await checkpoint(step))) return null
     sent += result.bytes

@@ -57,8 +57,19 @@ IRF SHALL review available text patches across sequential bounded local requests
 
 #### Scenario: Partial coverage
 
-- **WHEN** a patch is unavailable, a work limit is reached, a pass fails or synthesis is unsupported
-- **THEN** IRF discloses incomplete analysis, withholds a score and never presents a failed review as clean
+- **WHEN** a patch is unavailable, a work limit is reached, a pass remains incomplete after recovery or synthesis is unsupported
+- **THEN** IRF discloses incomplete analysis, reduces the advisory total in proportion to text coverage, identifies any additional reduction and never presents a failed review as clean
+
+#### Scenario: A batch is rejected
+
+- **WHEN** a grouped request repeatedly fails validation and work budget remains
+- **THEN** IRF retries smaller groups, counts only validated results and attempts independent implementation assessments even if a group remains unavailable
+- **AND** IRF computes a labeled partial score from supported ratings when the scope is valid, omitting a score if none are supported
+
+#### Scenario: An assessment is interrupted
+
+- **WHEN** a scoped assessment has supported ratings but a required dimension or the combined comparison cannot finish
+- **THEN** IRF shows unrated dimensions, the adjusted total and its calculation, excluding the result from achievements and comparison history
 
 #### Scenario: Work is superseded
 
@@ -82,7 +93,7 @@ IRF SHALL summarize the change and identify the central implementation with an e
 #### Scenario: Evidence is limited
 
 - **WHEN** all usable text is reviewed but non-text assets or architecture guidance are unavailable
-- **THEN** IRF labels limited coverage, identifies any unrated category and computes a scoped score only if proposal and logic evidence are sufficient
+- **THEN** IRF labels limited coverage, identifies any unrated category and keeps non-text assets and absent architecture guidance neutral
 
 ## MODIFIED Requirements
 

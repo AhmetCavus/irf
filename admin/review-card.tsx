@@ -1,5 +1,5 @@
 import { Award, ChevronDown, CircleAlert, GitPullRequest, Telescope, TrendingUp } from 'lucide-react'
-import { achievement, dimensions, rubric, type Score } from '../core/score'
+import { adjustmentText, achievement, dimensions, rubric, type Score } from '../core/score'
 import { External, time, type Report } from './common'
 
 function Gauge({ score }: { score?: Score }) {
@@ -37,8 +37,10 @@ function verdict(score?: Score) {
   if (!score) return 'No score for this revision'
   if (score.serious) return 'Inspect the high-impact risk'
   if (score.failed) return 'Check the failing scenario'
-  if (score.values.delivery < 75) return 'Revisit the promised behavior'
-  if (score.values.reliability < 75) return 'Walk through the failure path'
+  if (score.adjustment) return 'Partial score · review incomplete'
+  if (score.values.delivery !== null && score.values.delivery < 75) return 'Revisit the promised behavior'
+  if (score.values.reliability !== null && score.values.reliability < 75)
+    return 'Walk through the failure path'
   if (score.version === 2 && score.values.engineering === null) return 'Architecture match unrated'
   if (score.values.engineering !== null && score.values.engineering < 75)
     return 'Review the implementation trade-off'
@@ -70,7 +72,11 @@ function Breakdown({ score }: { score: Score }) {
       </div>
       <small>
         {score.version === 2 ? (
-          'The score uses the reviewed scope. Unrated dimensions carry no weight. CI results are reported separately.'
+          score.adjustment ? (
+            adjustmentText(score)
+          ) : (
+            'The score uses the reviewed scope. CI results are reported separately.'
+          )
         ) : (
           <>
             Ratings range from 0 (broken) to 100 (strong) in steps of 25. A high-impact risk caps reliability

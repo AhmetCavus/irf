@@ -28,3 +28,7 @@ Affects Core, local structured output, the GitHub comment, retained review facts
 ## Acceptance
 
 Exercise a broken promise, a positive review, missing evidence, unsupported references, incomparable revisions and a reduced-motion mobile workspace.
+
+## Recovery after a failed group
+
+A rejected two-file implementation pass left eight of ten text patches reviewed and excluded both implementation files from the scorecard. Recover smaller groups within the existing work budget and let the independent assessments inspect the available implementation. The operator wants a reduced score when progress stops. Show earned points, coverage and a clearly marked partial total so an incomplete review can still guide inspection.

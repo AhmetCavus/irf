@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reviewChanges, progress } from '../core/passes.ts'
+import { reviewPull } from '../core/scorecard.ts'
 import { compose } from '../core/report.ts'
 import { inventory } from '../core/inventory.ts'
 import { resolve } from '../core/specification.ts'
@@ -100,10 +101,12 @@ test('split patches preserve all changed text and count a file only after every 
         const { stage, patches } = JSON.parse(input.prompt)
         if (stage === 'Comparing results') return summary
         assert.ok(Buffer.byteLength(JSON.stringify(input)) <= local.contextBytes)
-        for (const part of patches)
-          seen.push(...part.patch.split('\n').filter((s: string) => s.startsWith('+')))
         calls++
-        if (fail && calls === 2) throw Error('private data')
+        if (!(fail && calls === 3)) {
+          for (const part of patches)
+            seen.push(...part.patch.split('\n').filter((s: string) => s.startsWith('+')))
+        }
+        if (fail && (calls === 2 || calls === 3)) throw Error('private data')
         return { ...note, anchor: '0:' + patches[0].firstChange }
       },
       proceed,
@@ -306,4 +309,100 @@ test('comparison sees caller, callee and tests together and retries invalid resp
   assert.equal(result?.examined.length, 10)
   assert.equal(result?.overview?.text, summary.overview.text)
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE-RESPONSE/)
+})
+
+test('two failed implementation files recover separately or yield a transparent eight of ten score', async () => {
+  for (const recover of [true, false]) {
+    const inv = large()
+    const progressLog: number[] = []
+    const calls: number[][] = []
+    const analysis = await reviewPull(
+      local,
+      scope,
+      inv,
+      async (_, input) => {
+        assert.ok(Buffer.byteLength(JSON.stringify(input)) <= local.contextBytes)
+        const { stage, patches, observations } = JSON.parse(input.prompt)
+        const ids = patches.map((p: { file: number }) => p.file)
+        if (stage === 'Implementation') {
+          calls.push(ids)
+          if (ids.length === 2 || !recover) return { ...note, anchor: '9:head:71' }
+        }
+        if (stage === 'Comparing results') {
+          assert.equal(observations.length, recover ? 5 : 3)
+          return { ...summary, overview: { ...summary.overview, anchor: '4:head:1' } }
+        }
+        if (stage === 'Business logic') {
+          assert.deepEqual(ids, [0, 1])
+          return {
+            recap: 'Customers can now retry payments.',
+            why: 'A stable key prevents duplicate charges.',
+            anchor: '0:head:1',
+            rating: 'sound',
+          }
+        }
+        if (stage === 'Proposal match')
+          return { reference: '1.2', reason: 'The change retains the original payment key.', rating: 'sound' }
+        if (stage === 'Architecture match')
+          return {
+            reference: '1',
+            reason: 'The change keeps the writer separate from the view.',
+            rating: 'sound',
+          }
+        return { ...note, anchor: patches[0].cite[0] }
+      },
+      async (step) => {
+        assert.ok(progress.safeParse(step).success)
+        progressLog.push(step.current)
+        return true
+      },
+      new Map([['docs/architecture.md', 'Payments use a single writer.']]),
+    )
+    assert.ok(analysis)
+    assert.deepEqual(calls, recover ? [[0, 1], [0, 1], [0], [1]] : [[0, 1], [0, 1], [0], [0], [1], [1]])
+    assert.equal(progressLog.at(-1), 10)
+    assert.equal(analysis.examined.length, recover ? 10 : 8)
+    const result = compose(
+      {
+        analysis,
+        inventory: inv,
+        intent: scope,
+        evidence: [],
+        gaps: [],
+        repository: policy.repository,
+        pr: 5,
+        head: 'h',
+        base: 'b',
+        target: 't',
+      },
+      12,
+    )
+    assert.equal(result.score?.total, recover ? 75 : 60)
+    assert.match(result.body, /Start here.*writer.ts:1/)
+    if (!recover) {
+      assert.match(result.body, /75 × 8\/10 text patches = 60/)
+      assert.match(result.body, /8 of 10 available text patches across 14 files/)
+      assert.doesNotMatch(result.body, /Level up|→|9:head:71|Score withheld/)
+      assert.equal(result.score?.previous, undefined)
+    } else {
+      assert.equal(result.score?.adjustment, undefined)
+      assert.equal(analysis.gaps.length, 0)
+    }
+  }
+})
+
+test('recovery cannot start another request after authorization changes', async () => {
+  let requests = 0
+  const result = await reviewChanges(
+    local,
+    scope,
+    large(),
+    async () => {
+      requests++
+      throw Error('No output')
+    },
+    async (step) => step.current === 1,
+  )
+  assert.equal(requests, 2)
+  assert.equal(result, null)
 })

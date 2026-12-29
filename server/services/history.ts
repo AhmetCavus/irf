@@ -7,7 +7,7 @@ export function scoreBasis(review: Review, policy: Policy) {
   return digest([
     review.analysis.card
       ? [
-          'rubric-2',
+          'rubric-2-coverage',
           Boolean(
             review.analysis.card.architecture && review.analysis.card.architecture.rating !== 'unknown',
           ),
@@ -53,7 +53,7 @@ export function history(
     attempt: job.attempt,
     commentId,
     score: report.score,
-    scoreBasis: report.score && scoreBasis(review, policy),
+    scoreBasis: report.score && !report.score.adjustment ? scoreBasis(review, policy) : undefined,
     created,
     baseline: intent.baseline.digest,
     candidate: intent.candidate.digest,

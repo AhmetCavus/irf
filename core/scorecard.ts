@@ -53,7 +53,9 @@ const explanation = prose.refine(
     ),
 )
 const grade = z.strictObject({ reference: z.string().min(1).max(80), reason: explanation, rating: level })
-export type Card = z.infer<typeof foundation> & {
+export type Card = {
+  foundation?: z.infer<typeof foundation>
+  architectureFailed?: boolean
   proposal?: z.infer<typeof grade>
   architecture?: Omit<z.infer<typeof grade>, 'reference'> & { path: string }
   limited: boolean
@@ -118,8 +120,10 @@ function context(intent: Intent) {
   }
 }
 
-function requests(local: Local, intent: Intent, inv: Inventory, analysis: Analysis, baseline: Sources) {
-  const files = inv.files.filter((f) => usable(f) && analysis.examined.includes(f.index))
+function requests(local: Local, intent: Intent, inv: Inventory, baseline: Sources) {
+  // A failed observation is not a reason to omit the underlying patch from
+  // a fresh assessment. The independent pass never changes coverage counts.
+  const files = inv.files.filter(usable)
   const budget = local.contextBytes - 256
   const patches: { file: number; path: string; patch: string; cite: string[] }[] = []
   const choices = () => patches.flatMap((p) => p.cite)
@@ -171,6 +175,7 @@ function requests(local: Local, intent: Intent, inv: Inventory, analysis: Analys
       sources.map((s) => s.id),
     ),
   })
+  let limited = false
   for (const f of files) {
     if (!f.patch) continue
     const cite = locations(f)
@@ -185,7 +190,25 @@ function requests(local: Local, intent: Intent, inv: Inventory, analysis: Analys
       })
       .join('\n')
     patches.push({ file: f.index, path: f.path, patch, cite })
-    if (size(logic()) > budget) patches.pop()
+    if (size(logic()) <= budget) continue
+    patches.pop()
+    limited = true
+    // Keep real changed lines with their original coordinates even for a
+    // single oversized file. Never offer an omitted line as a citation.
+    const excerpt = { file: f.index, path: f.path, patch: 'Selected changes only', cite: [] as string[] }
+    patches.push(excerpt)
+    for (const line of patch.split('\n')) {
+      const ref = line.split(' ', 1)[0]
+      if (!cite.includes(ref)) continue
+      const previous = excerpt.patch
+      excerpt.patch += '\n' + line
+      excerpt.cite.push(ref)
+      if (size(logic()) > budget) {
+        excerpt.cite.pop()
+        excerpt.patch = previous
+      }
+    }
+    if (!excerpt.cite.length) patches.pop()
   }
   const fits = (input: ReviewInput) => (size(input) <= budget ? input : undefined)
   return {
@@ -194,7 +217,7 @@ function requests(local: Local, intent: Intent, inv: Inventory, analysis: Analys
     architecture: sources.length ? fits(architecture()) : undefined,
     choices: new Set(choices()),
     sources,
-    limited: patches.length !== files.length,
+    limited,
   }
 }
 
@@ -218,64 +241,81 @@ export async function reviewPull(
   })
   if (!result || !local) return result
   result.card = null
-  if (!possible || !result.examined.length) return result
+  if (!possible) return result
   const unavailable = () => {
     result.gaps.push('Implementation assessment unavailable.')
     result.elapsed = Date.now() - start
     return result
   }
-  const plan = requests(local, intent, inv, result, baseline)
+  const plan = requests(local, intent, inv, baseline)
   if (!plan.logic) return unavailable()
   let current = total
-  const run = async (stage: (typeof stages)[number], input: ReviewInput, retry = false) => {
-    if (!retry) current++
-    if (!(await checkpoint({ stage, current, total: total + extra }))) return null
-    result.bytes += size(input)
-    try {
-      return { raw: await generate(local, input) }
-    } catch {
-      return { raw: undefined }
+  const assess = async <T>(
+    stage: (typeof stages)[number],
+    input: ReviewInput,
+    validate: (raw: unknown) => T | undefined,
+  ) => {
+    const step = { stage, current: ++current, total: total + extra }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!(await checkpoint(step))) return null
+      result.bytes += size(input)
+      let raw: unknown
+      try {
+        raw = await generate(local, input)
+      } catch {
+        continue
+      }
+      const accepted = validate(raw)
+      if (accepted) return accepted
     }
+    return undefined
   }
-  let card: Card | undefined
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await run(stages[0], plan.logic, attempt > 0)
-    if (!response) return null
-    if (response.raw === undefined) break
-    const primary = foundation.safeParse(response.raw)
-    if (!primary.success) continue
-    const { recap, why, anchor: a } = primary.data
-    if (!plan.choices.has(a.file + ':' + a.side + ':' + a.line) || copied([], inv, recap, why)) continue
-    card = { ...primary.data, limited: plan.limited }
-    break
-  }
-  if (!card) return unavailable()
+  const primary = await assess(stages[0], plan.logic, (raw) => {
+    const parsed = foundation.safeParse(raw)
+    if (!parsed.success) return
+    const { recap, why, anchor: a } = parsed.data
+    if (plan.choices.has(a.file + ':' + a.side + ':' + a.line) && !copied([], inv, recap, why))
+      return parsed.data
+  })
+  if (primary === null) return null
+  const card: Card = { foundation: primary, limited: plan.limited }
+  if (!primary || primary.rating === 'unknown') result.gaps.push('Implementation assessment unavailable.')
   if (card.limited) result.gaps.push('Implementation context reduced.')
-  result.card = card
   if (plan.proposal) {
-    const response = await run(stages[1], plan.proposal)
-    if (!response) return null
-    const parsed = grade.safeParse(response.raw)
-    if (
-      parsed.success &&
-      intent.scope?.tasks.includes(parsed.data.reference) &&
-      !copied([], inv, parsed.data.reason) &&
-      !echoesSource(parsed.data.reason, JSON.stringify(context(intent)))
-    )
-      card.proposal = parsed.data
+    const proposal = await assess(stages[1], plan.proposal, (raw) => {
+      const parsed = grade.safeParse(raw)
+      if (!parsed.success || !intent.scope?.tasks.includes(parsed.data.reference)) return
+      const { reason } = parsed.data
+      if (!copied([], inv, reason) && !echoesSource(reason, JSON.stringify(context(intent))))
+        return parsed.data
+    })
+    if (proposal === null) return null
+    card.proposal = proposal
   }
+  if (scoped && (!card.proposal || card.proposal.rating === 'unknown'))
+    result.gaps.push('Proposal assessment unavailable.')
   if (plan.architecture) {
-    const response = await run(stages[2], plan.architecture)
-    if (!response) return null
-    const parsed = grade.safeParse(response.raw)
-    if (parsed.success && parsed.data.rating !== 'unknown') {
+    const design = await assess(stages[2], plan.architecture, (raw) => {
+      const parsed = grade.safeParse(raw)
+      if (!parsed.success) return
       const { reference, reason, rating } = parsed.data
       const source = plan.sources.find((s) => s.id === reference)
       if (source && !copied([], inv, reason) && !plan.sources.some((s) => echoesSource(reason, s.excerpt))) {
-        card.architecture = { rating, reason, path: source.path }
+        return { rating, reason, path: source.path }
       }
+    })
+    if (design === null) return null
+    if (design && design.rating !== 'unknown') card.architecture = design
+    if (!design) {
+      card.architectureFailed = true
+      result.gaps.push('Architecture assessment unavailable.')
     }
   }
+  if (!plan.architecture && baseline.size) {
+    card.architectureFailed = true
+    result.gaps.push('Architecture assessment unavailable.')
+  }
+  if (primary || card.proposal || card.architecture) result.card = card
   result.elapsed = Date.now() - start
   return result
 }
