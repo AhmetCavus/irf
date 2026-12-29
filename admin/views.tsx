@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, MenuItem, TextField } from '@mui/material'
+import { Button, LinearProgress, MenuItem, TextField } from '@mui/material'
 import { ArrowRight, BookOpen, CircleAlert, Clock3, GitPullRequest, Plug, ScrollText } from 'lucide-react'
 import {
   Badge,
@@ -90,6 +90,17 @@ export function Dashboard({ status, go, view }: Props & { view: View }) {
           </section>
         ))}
       </div>
+      {view.active?.progress && (
+        <section>
+          <div className="split">
+            <h2>Review in progress</h2>
+            <External href={'https://github.com/' + view.active.name + '/pull/' + view.active.pr}>
+              {view.active.name} #{view.active.pr}
+            </External>
+          </div>
+          <PassProgress value={view.active.progress} />
+        </section>
+      )}
       {view.latestReview && (
         <div>
           <div className="split">
@@ -191,6 +202,26 @@ function Inventory({ items, ...props }: Props & { items: Repository[] }) {
     </>
   )
 }
+function PassProgress({ value }: { value: NonNullable<Report['progress']> }) {
+  const { current, total, stage } = value
+  return (
+    <div role="status" style={{ marginBlock: '0.65rem' }}>
+      <div className="split">
+        <strong>{stage}</strong>
+        <small>
+          Pass {current} of {total}
+        </small>
+      </div>
+      <LinearProgress
+        variant="determinate"
+        aria-label="Completed review passes"
+        value={(100 * (current - 1)) / total}
+        sx={{ mt: 1, height: 6, borderRadius: 4 }}
+      />
+    </div>
+  )
+}
+
 function Reports({ items }: { items: Report[] }) {
   return items.map((r, i) => {
     if (r.comment) return <ReviewCard key={r.name + '-' + r.at + '-' + r.pr} report={r} />
@@ -204,6 +235,7 @@ function Reports({ items }: { items: Report[] }) {
           <small>
             {time(r.at)} · {r.head?.slice(0, 10) || 'Revision unavailable'}
           </small>
+          {r.progress && <PassProgress value={r.progress} />}
           {r.issue && <small>{r.issue}</small>}
           {r.attempt !== undefined && <small>Attempts so far · {r.attempt}</small>}
           {r.total !== undefined && (
@@ -213,7 +245,7 @@ function Reports({ items }: { items: Report[] }) {
             </small>
           )}
         </div>
-        <Badge tone={r.state === 'published' ? 'good' : 'warn'}>{r.state}</Badge>
+        <Badge tone={r.progress ? 'good' : 'warn'}>{r.progress ? 'Reviewing' : r.state}</Badge>
         <div className="row">
           {r.comment && <External href={pull + '#issuecomment-' + r.comment}>Report</External>}
           <External href={pull + '/files'}>Full diff</External>

@@ -1,13 +1,24 @@
 import type { ReviewStage } from './activity.ts'
 import { history, scoreBasis, type History } from './history.ts'
-import { analyze, type Generate } from '../../core/analysis.ts'
+import { reviewChanges } from '../../core/passes.ts'
+import type { Generate } from '../../core/analysis.ts'
 import { evidence } from '../../core/evidence.ts'
 import { inventory } from '../../core/inventory.ts'
 import { digest, type Policy } from '../../core/policy.ts'
 import { compose, refresh, type Review } from '../../core/report.ts'
 import { checklist, declaration, resolve } from '../../core/specification.ts'
 import type { githubRepository } from '../repositories/github.ts'
-import { claim, identity, owns, release, transition, type Job, type Jobs, type Pull } from './jobs.ts'
+import {
+  checkpoint,
+  claim,
+  identity,
+  owns,
+  release,
+  transition,
+  type Job,
+  type Jobs,
+  type Pull,
+} from './jobs.ts'
 
 type Github = ReturnType<typeof githubRepository>
 export type Services = {
@@ -55,7 +66,17 @@ async function collect(services: Services, job: Job, pull: Pull, policy: Policy)
   const current = await github.pull(job.pr)
   if (identity(current, services.policy()) !== job.revision || !owns(job, await services.jobs.get(job.key)))
     return null
-  const analysis = await analyze(policy.local, intent, changes, services.generate)
+  let first = true
+  const analysis = await reviewChanges(policy.local, intent, changes, services.generate, async (progress) => {
+    if (!first) {
+      if (!owns(job, await services.jobs.get(job.key)) || !job.requestComment) return false
+      if (!(await github.authorized(job.pr, job.requestComment))) return false
+      if (identity(await github.pull(job.pr), services.policy()) !== job.revision) return false
+    }
+    first = false
+    return Boolean(await checkpoint(services.jobs, job, progress))
+  })
+  if (!analysis) return null
   const review: Review = {
     repository: policy.repository,
     pr: job.pr,

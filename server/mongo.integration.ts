@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import example from '../examples/observe.json' with { type: 'json' }
 import { parsePolicy } from '../core/policy.ts'
 import { compareFocus } from '../verification/compare-focus.ts'
-import { claim, jobKey, type Job } from './services/jobs.ts'
+import { claim, checkpoint, jobKey, type Job } from './services/jobs.ts'
 
 const port = Number(process.argv[2])
 assert.ok(Number.isInteger(port) && port > 1024 && port < 65536)
@@ -56,10 +56,68 @@ assert.equal(stored?.expires.getTime(), job.requestedAt + policy.retentionDays *
 const claimed = await Promise.all([claim(jobs, key), claim(jobs, key)])
 assert.equal(claimed.filter(Boolean).length, 1)
 assert.equal(await jobs.next(Date.now()), undefined)
+const worker = claimed.find((job) => job !== null)
+assert.ok(worker)
+const progress = { stage: 'Tests', current: 3, total: 5 } as const
+await checkpoint(jobs, worker, progress)
 const restarted = jobRepository(policy)
+assert.deepEqual((await restarted.get(key))?.lease?.progress, progress)
+assert.equal(await restarted.next(Date.now()), undefined)
+const { onboarding } = await import('./services/onboarding.ts')
+const { defaults } = await import('./services/account.ts')
+const { view } = await import('./repositories/administration.ts')
+const setup = onboarding({
+  load: () => ({
+    version: 2,
+    enabled: true,
+    webhookConfigured: true,
+    url: 'https://example.org/webhook',
+    slug: 'irf',
+    owner: 'example',
+    key: { appId: policy.appId, privateKey: 'synthetic' },
+    secret: 'synthetic',
+    account: {
+      login: 'example',
+      installationId: policy.installationId,
+      accountId: 1,
+      suspended: false,
+      grant: 'selected',
+      botId: policy.botId,
+      operator: 'user',
+      operatorId: policy.operatorId,
+      defaults,
+      synced: 1,
+      repositories: [
+        {
+          id: policy.repositoryId,
+          name: policy.repository,
+          enabled: true,
+          access: 'available',
+          overrides: {},
+          updated: null,
+        },
+      ],
+    },
+  }),
+  save() {
+    throw Error('Read-only test')
+  },
+})
+const dashboard = () => view(setup, { action: 'view', page: 'Dashboard' })
+const active = await dashboard()
+assert.ok('active' in active)
+assert.deepEqual(active.active?.progress, progress)
+const pending = await view(setup, { action: 'view', page: 'Reviews', filter: 'pending' })
+assert.ok('items' in pending && pending.items?.length && 'progress' in pending.items[0])
+assert.deepEqual(pending.items[0].progress, progress)
+assert.doesNotMatch(JSON.stringify([active, pending]), /synthetic|lease|token|deliveries/)
 const afterExpiry = Date.now() + 310000
 assert.equal(await restarted.next(afterExpiry), key)
 assert.equal((await claim(restarted, key, afterExpiry))?.attempt, 2)
+assert.equal((await restarted.get(key))?.lease?.progress, undefined)
+assert.equal(await checkpoint(jobs, worker, progress), null)
+const reclaimed = await dashboard()
+assert.ok('active' in reclaimed && reclaimed.active === undefined)
 const { history } = await import('./services/history.ts')
 const { compose } = await import('../core/report.ts')
 const { resolve } = await import('../core/specification.ts')

@@ -162,7 +162,8 @@ function Admin() {
       }
     }
     const first = setTimeout(load, query.search ? 200 : 0)
-    const poll = setInterval(load, 30000)
+    const liveReviews = query.page === 'Dashboard' || (query.page === 'Reviews' && query.filter === 'pending')
+    const poll = setInterval(load, liveReviews ? 5000 : 30000)
     document.addEventListener('visibilitychange', load)
     return () => {
       sequence.current++

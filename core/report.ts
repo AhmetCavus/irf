@@ -169,7 +169,9 @@ export function compose(review: Review, previous?: number) {
     )
   } else if (badge) summary.push('🏅 **' + badge + '**')
   if (!view.groups.length && !illustrated && !scenario) {
-    if (!analysis.examined.length || analysis.issue === 'Excluded invalid changed-line anchors') {
+    if (analysis.issue === 'Cross-file assessment unavailable') {
+      summary.push('IRF could not verify the combined result. Retry with `/irf review`.')
+    } else if (!analysis.examined.length || analysis.issue === 'Excluded invalid changed-line anchors') {
       if (!intent.scopeIssue && intent.gaps.includes(repair))
         summary.push('Link the proposal and tasks in the PR description.')
       if (analysis.issue === 'Excluded invalid changed-line anchors')
@@ -232,13 +234,23 @@ export function compose(review: Review, previous?: number) {
   if (analysis.issue === 'Excluded invalid changed-line anchors')
     rows.push(...analysis.gaps.filter((g) => g.startsWith('Excluded ') || g.startsWith('Omitted ')).map(safe))
   const progress = fileProgress(analysis.included ?? analysis.examined.length, inventory.total)
-  if (scenario || illustrated) {
+  if (analysis.issue === 'Incomplete review passes')
+    rows.push('Some changes or observations could not be assessed.')
+  const unavailable = inventory.files.filter((f) => f.unavailable).length
+  if (
+    scenario ||
+    illustrated ||
+    analysis.issue === 'Cross-file assessment unavailable' ||
+    analysis.issue === 'Incomplete review passes'
+  ) {
     if (analysis.examined.length < inventory.total || analysis.gaps.length)
       rows.push(
-        `Reviewed ${analysis.examined.length} of ${inventory.total} files. Some context was unavailable.`,
+        unavailable && inventory.total === inventory.files.length
+          ? `Reviewed ${analysis.examined.length} of ${inventory.total - unavailable} available text patches across ${inventory.total} files.`
+          : `Reviewed ${analysis.examined.length} of ${inventory.total} files. Some context was unavailable.`,
       )
   } else if (progress) summary.push(progress)
-  if (inventory.files.some((f) => f.unavailable)) rows.push('Unavailable or partial patches excluded.')
+  if (unavailable) rows.push('Unavailable or partial patches excluded (' + unavailable + ').')
   const pending = review.evidence.filter(
     (e) => e.state === 'pending' || (e.state === 'unverified' && e.reason !== 'No trusted mapping'),
   )

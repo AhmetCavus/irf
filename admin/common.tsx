@@ -25,6 +25,7 @@ export type Report = {
   gaps?: number
   truncated?: boolean
   issue?: Activity['issue']
+  progress?: import('../core/passes').Progress
   attempt?: number
 }
 export type View<T = EventRow> = {
@@ -32,6 +33,7 @@ export type View<T = EventRow> = {
   items?: T[]
   more?: boolean
   last?: number
+  active?: Report
   waiting?: number
   reports?: number
   latestReview?: Report

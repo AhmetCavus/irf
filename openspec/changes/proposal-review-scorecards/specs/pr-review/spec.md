@@ -46,6 +46,25 @@ IRF SHALL limit a complete comment, including collapsed content, to 2,000 charac
 - **WHEN** a scoped PR changes scenarios in a large specification with hundreds of unmapped checks
 - **THEN** IRF prioritizes the changed scenarios and reports the decisive outcome or limitation without listing the unrelated criteria
 
+### Requirement: Multi-pass review
+
+IRF SHALL review available text patches across sequential bounded local requests when a single request would omit changes. It SHALL reconcile their observations against scoped intent, preserve validated citations, publish one concise advisory report and expose current progress privately. Only aggregate progress may be persisted during the review. Existing deterministic authority and authorization guards remain in effect.
+
+#### Scenario: Oversized review
+
+- **WHEN** a scoped change contains implementation, interface and test patches exceeding one request
+- **THEN** IRF includes each eligible patch within its work limits, considers interactions and counts each fully examined file once
+
+#### Scenario: Partial coverage
+
+- **WHEN** a patch is unavailable, a work limit is reached, a pass fails or synthesis is unsupported
+- **THEN** IRF discloses incomplete analysis, withholds a score and never presents a failed review as clean
+
+#### Scenario: Work is superseded
+
+- **WHEN** the worker loses ownership, authorization or the current revision between calls
+- **THEN** it stops inference, discards stale evidence and never publishes that assessment
+
 ## MODIFIED Requirements
 
 ### Requirement: Explicit intent and scope

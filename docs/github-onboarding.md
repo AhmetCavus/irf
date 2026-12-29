@@ -48,7 +48,7 @@ If Activity shows HTTP 403 while posting a GitHub comment, check **Permissions a
 
 Set protected paths and expected scope as one prefix per line. Retention is 1–365 days, initially 30. Clear **Inherit** to override a setting, including an empty path list or disabled inference. Selecting **Inherit** again removes the override. Retained history expires on its original schedule.
 
-The workspace checks local status every 30 seconds while visible. Use **Refresh access** for a fresh GitHub check. Signed installation changes also trigger discovery. A failed refresh leaves the previous complete list and timestamp visible. Retry after resolving the warning. New repositories start disabled. Removal, transfer, rename or archival stops the affected repository. Restore access, refresh and explicitly enable again. A suspended installation pauses the entire account.
+While visible, Dashboard and Reviews → Pending check progress every five seconds. Other views refresh every 30 seconds. Use **Refresh access** for a fresh GitHub check. Signed installation changes also trigger discovery. A failed refresh leaves the previous complete list and timestamp visible. Retry after resolving the warning. New repositories start disabled. Removal, transfer, rename or archival stops the affected repository. Restore access, refresh and explicitly enable again. A suspended installation pauses the entire account.
 
 ## Connect an agent
 
@@ -57,6 +57,12 @@ The workspace checks local status every 30 seconds while visible. Use **Refresh 
 3. Check a manual review on a disposable PR. A selected connection receives the proposal context and bounded changed lines. IRF uses a stateless stream without tools or shared conversation history. A disconnected or unavailable agent leaves analysis incomplete. IRF keeps deterministic checks and full-diff links available.
 
 The connection name is the only setting the administrator needs in IRF. Keys and endpoint addresses stay on the server. Existing direct-model policies remain usable until you switch. Without Yoster, leave inference disabled or supply the same `APP_AGENTS` configuration privately.
+
+## Follow a multi-pass review
+
+Use **Dashboard** or **Reviews → Pending** to see the current step, such as **Tests · Pass 3 of 5**. The bar counts finished passes. One request still handles changes that fit together. If patches would be left out, IRF reviews related changes in sequence, then compares the observations across implementation, user experience, tests and supporting changes. Only the combined report goes to GitHub. No new command or agent configuration is needed.
+
+A review can take several minutes. Each request uses the configured local limits. IRF splits large patches and allows up to 32 analysis passes plus one comparison per attempt. It retries malformed output once per pass after rechecking authorization and keeps intermediate observations in memory. A file counts toward coverage when all its parts were included in passes with validated results. This measures coverage, not correctness. Screenshots without text patches, missing context, failed requests and work beyond the limits can leave a review incomplete.
 
 ## Read a review
 

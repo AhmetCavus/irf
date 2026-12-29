@@ -16,3 +16,9 @@
 
 - [x] 4.1 Prioritize changed acceptance scenarios, implementation and tests. Reserve valid citation choices within the request budget and verify an assessment on a large diff.
 - [x] 4.2 Bound the entire comment to 2,000 characters, omit routine inventories and keep only decisive feedback, essential evidence, risk warnings, limits and full-diff access. Test deployment without updating GitHub comments.
+
+## 5. Multi-pass review
+
+- [x] 5.1 Plan bounded local passes over available text changes and synthesize validated evidence across files. Test large patches, coverage, partial failures and one concise report.
+- [x] 5.2 Renew the owned job lease between passes, recheck access and revision, and display safe live progress in Dashboard and Reviews. Test cancellation, retention and publication.
+- [x] 5.3 Verify the deployed reviewer with a read-only replay, document limitations and run project checks.

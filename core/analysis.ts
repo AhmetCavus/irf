@@ -24,7 +24,7 @@ const sentence = z
   // Some structured-output engines cannot compile JavaScript Unicode property escapes.
   // Validate them locally without exporting a nonportable JSON Schema pattern.
   .refine((value) => /^(?:[\p{L}\p{N} ,'():–-]|(?<=\d)\.(?=\d))+[.?!]$/u.test(value))
-const prose = sentence.max(156)
+export const prose = sentence.max(156)
 // Ask the reviewer to identify a concrete consequence before elevating a
 // finding. Older reviewers can still supply the original severity labels.
 const consequences = [
@@ -78,6 +78,7 @@ const scenarioReview = z.strictObject({
   question: complete.refine(
     (value) =>
       value.endsWith('?') &&
+      !/^(?:can|could|will) (?:I|someone) (?:ask|inquire|review|discuss)\b/i.test(value) &&
       !/\b(?:scenario|specification|e2e|test coverage|acceptance criteria)\b/i.test(value),
   ),
   observation: complete,
@@ -98,6 +99,8 @@ export const analysisIssue = z.enum([
   'Local inference disabled',
   'Specification context reduced',
   'Changed files exceed local budget',
+  'Incomplete review passes',
+  'Cross-file assessment unavailable',
   'No usable changed patches',
   'Rejected model output or invalid changed-line anchor',
   'Rejected model output',
@@ -122,7 +125,7 @@ export type Local = NonNullable<Policy['local']>
 export type ReviewInput = { instructions: string; prompt: string; jsonSchema: object }
 export type Generate = (local: Local, body: ReviewInput) => Promise<unknown>
 
-function copied(groups: Group[], inventory: Inventory, ...sentences: (string | undefined)[]) {
+export function copied(groups: Group[], inventory: Inventory, ...sentences: (string | undefined)[]) {
   // Reject source identifiers, string literals and verbatim spans echoed in prose.
   const text = groups
     .flatMap((g) => [g.observation, g.impact, g.inspect])
@@ -175,7 +178,8 @@ function scenarioPriority(text: string) {
   )
 }
 
-function prepareRequest(local: Local, intent: Intent, inventory: Inventory, gaps: string[]) {
+export function prepareRequest(local: Local, intent: Intent, inventory: Inventory) {
+  const gaps: string[] = []
   let issue: Analysis['issue']
   const full = {
     proposal: intent.candidate.proposal,
@@ -378,6 +382,7 @@ function prepareRequest(local: Local, intent: Intent, inventory: Inventory, gaps
   // A focused review also needs room for the reviewer to reason about the
   // selected behavior. Avoid filling the remaining window with supporting files.
   const patchBudget = focused ? Math.floor(budget * 0.8) : budget
+  const contextGaps = [...gaps]
   let body = encode(inputs)
   for (const file of files) {
     if (!file.patch) continue
@@ -396,7 +401,25 @@ function prepareRequest(local: Local, intent: Intent, inventory: Inventory, gaps
     issue ??= 'Changed files exceed local budget'
     gaps.push('Outside local budget ' + file.path)
   }
-  return { body, patches, issue, scoped: declared, focused, titles }
+  return {
+    body,
+    files: patches.map((p) => p.file),
+    issue,
+    scoped: declared,
+    focused,
+    titles,
+    inputs,
+    schema,
+    contextGaps,
+    gaps,
+  }
+}
+
+export type Assessment = Pick<
+  ReturnType<typeof prepareRequest>,
+  'body' | 'files' | 'issue' | 'scoped' | 'focused' | 'titles' | 'gaps'
+> & {
+  citations?: Set<string>
 }
 
 export async function analyze(
@@ -404,6 +427,7 @@ export async function analyze(
   intent: Intent,
   inventory: Inventory,
   generate: Generate,
+  prepared?: Assessment,
 ): Promise<Analysis> {
   const started = Date.now()
   const gaps: string[] = []
@@ -425,17 +449,20 @@ export async function analyze(
     return { ...result([]), issue: reason }
   }
   if (!local) return failed('Local inference disabled')
-  const request = prepareRequest(local, intent, inventory, gaps)
-  const { body, patches } = request
+  const request: Assessment = prepared ?? prepareRequest(local, intent, inventory)
+  const { body, files, citations } = request
+  gaps.push(...request.gaps)
   issue = request.issue
-  if (!patches.length) return failed('No usable changed patches')
-  included = patches.length
+  if (!files.length) return failed('No usable changed patches')
+  included = files.length
   bytes = Buffer.byteLength(JSON.stringify(body))
   try {
     const raw = await generate(local, body)
-    const submitted = new Set(patches.map((patch) => patch.file))
+    const submitted = new Set(files)
     const supportedLine = (a: z.infer<typeof anchor>) =>
-      submitted.has(a.file) && inventory.files[a.file].lines.has(a.side + ':' + a.line)
+      submitted.has(a.file) &&
+      inventory.files[a.file].lines.has(a.side + ':' + a.line) &&
+      (!citations || citations.has(a.file + ':' + a.side + ':' + a.line))
     if (request.focused) {
       const parsed = scenarioReview.safeParse(raw)
       if (!parsed.success) return failed('Rejected model output')
