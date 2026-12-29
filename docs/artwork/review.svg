@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="128" viewBox="0 0 180 128" role="img" aria-labelledby="name">
+  <title id="name">IRF telescope tracking a shooting star</title>
+  <defs>
+    <linearGradient id="glass" x2="1" y2="1">
+      <stop stop-color="#77f6d2"/><stop offset="1" stop-color="#4781e6"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".8" y2="1">
+      <stop stop-color="#152a44"/><stop offset="1" stop-color="#0b4648"/>
+    </linearGradient>
+    <path id="star" d="M0-9Q1-1 8 0Q1 1 0 9Q-1 1-8 0Q-1-1 0-9Z"/>
+  </defs>
+  <style>
+    @media (prefers-reduced-motion:no-preference) {
+      .lens {transform-origin:83px 72px;animation:aim 1.5s cubic-bezier(.25,.75,.3,1)}
+      .spark {transform-origin:137px 22px;animation:light 1.9s ease-out}
+      @keyframes aim {from{transform:rotate(21deg)}70%{transform:rotate(-4deg)}}
+      @keyframes light {0%,35%{opacity:0;transform:translate(-45px,5px) scale(.25)}70%{opacity:1;transform:scale(1.4)}}
+    }
+  </style>
+  <rect x="3" y="3" width="174" height="122" rx="29" fill="url(#sky)"/>
+  <g fill="#9ee8e2">
+    <circle cx="34" cy="27" r="2"/><circle cx="153" cy="77" r="1.8"/>
+    <circle cx="74" cy="21" r="1.5"/><circle cx="124" cy="89" r="1.5"/>
+    <circle cx="46" cy="62" r="1.5"/><circle cx="63" cy="41" r="1"/>
+    <use href="#star" transform="translate(24 66) scale(.55)"/>
+    <use href="#star" transform="translate(145 55) scale(.48)"/>
+  </g>
+  <g class="spark" fill="#ffda80"><use href="#star" transform="translate(137 22) scale(1.3)"/></g>
+  <ellipse cx="88" cy="109" rx="56" ry="5" fill="#062936"/>
+  <g stroke="#c5e1ef" stroke-width="5" stroke-linecap="round">
+    <path d="M63 107L83 72L103 107M83 72V108" fill="none"/>
+  </g>
+  <g class="lens">
+    <g transform="rotate(-32 83 72)">
+      <path d="M33 59H81V72H33Z" fill="#f3f6ff"/>
+      <rect x="32" y="55" width="9" height="21" rx="3" fill="#ffc365"/>
+      <rect x="52" y="54" width="43" height="23" rx="4" fill="url(#glass)"/>
+      <rect x="76" y="48" width="52" height="35" rx="6" fill="#e1f3fc"/>
+      <path d="M76 71H128V77Q128 83 122 83H82Q76 83 76 77Z" fill="#96b9d5"/>
+      <rect x="114" y="44" width="13" height="43" rx="4" fill="#ffbc62"/>
+      <ellipse cx="127" cy="65.5" rx="6" ry="21.5" fill="#132d46"/>
+      <ellipse cx="127" cy="65.5" rx="4" ry="17" fill="url(#glass)"/>
+      <path d="M86 56H104" stroke="white" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </g>
+  <circle cx="83" cy="72" r="11" fill="#162e48"/><circle cx="83" cy="72" r="6" fill="#ffce72"/>
+</svg>
