@@ -1,10 +1,11 @@
+import { history, scoreBasis } from '../server/services/history.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { analyze } from '../core/analysis.ts'
 import { inventory } from '../core/inventory.ts'
 import { resolve } from '../core/specification.ts'
 import { evaluate, achievement } from '../core/score.ts'
-import type { Review } from '../core/report.ts'
+import { compose, type Review } from '../core/report.ts'
 import { body, documents, policy } from './payment.ts'
 
 const anchor = { file: 0, side: 'head', line: 9 }
@@ -104,4 +105,75 @@ test('a serious defect caps reliability and prevents a celebration', async () =>
   const score = evaluate(review)!
   assert.equal(score.values.reliability, 50)
   assert.equal(achievement({ ...score, previous: 1 }), undefined)
+})
+
+test('the report leads with the promise, consequence, challenge and progress without saving prose', async () => {
+  const review = await sample()
+  const report = compose(review, 78)
+  const [visible, details] = report.body.split('<details>')
+  assert.match(visible, /78 → 94 \(\+16\)/)
+  assert.match(visible, /review.svg/)
+  assert.match(visible, /The promise.*Customers pay once/)
+  assert.match(visible, /What ships.*Reusing/)
+  assert.match(visible, /Try this.*connection drops/)
+  assert.match(visible, /Level up.*original identity/)
+  assert.match(visible, /payment.ts#L9/)
+  assert.match(visible, /Full diff.*does not block merging/)
+  assert.match(details, /Proposal fulfillment \| 100 \| 40/)
+  assert.match(details, /Test confidence \| Unrated/)
+  const facts = history(
+    {
+      key: '42',
+      generation: 1,
+      attempt: 1,
+      state: 'queued',
+      revision: 'x',
+      due: 0,
+      deliveries: [],
+      pr: 42,
+      requestedAt: 1,
+    },
+    review,
+    report,
+    policy,
+    1,
+    1,
+  )
+  assert.equal(facts.score?.previous, 78)
+  assert.doesNotMatch(
+    JSON.stringify(facts),
+    /CANARY|Customers pay|original identity|payment\.ts|connection drops/,
+  )
+})
+
+test('incomparable revisions cannot share score progress', async () => {
+  const review = await sample()
+  const key = scoreBasis(review, policy)
+  assert.equal(scoreBasis({ ...review, head: 'another' }, policy), key)
+  for (const override of [
+    { target: 'other' },
+    { pr: 19 },
+    { evidence: [{ criterion: 'R1', state: 'verified', reason: 'OK' }] },
+  ])
+    assert.notEqual(scoreBasis({ ...review, ...override }, policy), key)
+  assert.notEqual(scoreBasis(review, { ...policy, repositoryId: 9 }), key)
+  review.intent.scope!.tasks.pop()
+  assert.notEqual(scoreBasis(review, policy), key)
+})
+
+test('without a declaration IRF still asks about the changed behavior and cannot award a grade', async () => {
+  const { comparison, ...behavior } = output
+  const report = compose(await sample(behavior, ''), 88)
+  assert.equal(report.score, undefined)
+  assert.match(report.body, /Behavior review only/)
+  assert.match(report.body, /Try this.*connection drops/)
+  assert.doesNotMatch(report.body, /88 →|The promise|Level up/)
+})
+
+test('a concrete amount in the challenge stays intact and prose cannot supply the score', async () => {
+  const challenge = 'Does the receipt show 1.25 for an item priced at 125 cents?'
+  const review = await sample({ ...output, challenge })
+  assert.ok(compose(review).body.includes(challenge))
+  const fake = await sample({ ...output, total: 100 })
+  assert.equal(compose(fake).score, undefined)
 })

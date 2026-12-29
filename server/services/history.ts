@@ -2,6 +2,22 @@ import { digest, type Policy } from '../../core/policy.ts'
 import type { compose, Review } from '../../core/report.ts'
 import type { Job } from './jobs.ts'
 
+export function scoreBasis(review: Review, policy: Policy) {
+  const { intent, evidence } = review
+  return digest([
+    'rubric-1',
+    policy,
+    review.pr,
+    review.target,
+    intent.scope,
+    intent.candidate.digest,
+    evidence
+      .filter((e) => e.state === 'verified' || e.state === 'failed')
+      .map((e) => e.criterion)
+      .sort(),
+  ])
+}
+
 export function history(
   job: Job,
   review: Review,
@@ -27,6 +43,8 @@ export function history(
     generation: job.generation,
     attempt: job.attempt,
     commentId,
+    score: report.score,
+    scoreBasis: report.score && scoreBasis(review, policy),
     created,
     baseline: intent.baseline.digest,
     candidate: intent.candidate.digest,

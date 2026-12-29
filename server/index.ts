@@ -69,7 +69,11 @@ function reviewSession(initial: Policy, privateKey: string, secret: string, poli
     while (true) {
       try {
         const key = await jobs.next(Date.now())
-        if (key) await work({ policy, record: jobs.record, github: await github(), generate, jobs }, key)
+        if (key)
+          await work(
+            { policy, record: jobs.record, previous: jobs.previous, github: await github(), generate, jobs },
+            key,
+          )
       } catch {
         console.error('IRF worker unavailable')
       }

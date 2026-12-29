@@ -113,7 +113,7 @@ function prepareRequest(local: Local, intent: Intent, inventory: Inventory, gaps
       override({ zodSchema, jsonSchema }) {
         if (zodSchema === comparison.shape.task) jsonSchema.enum = intent.scope?.tasks
         if (local.host === 'agent' && zodSchema === prose)
-          jsonSchema.pattern = "^[A-Za-z0-9 ,':()-]+([.][0-9]+[A-Za-z0-9 ,':()-]*)*[.?!]$"
+          jsonSchema.pattern = "^[A-Za-z0-9 ,':()-]+([.][0-9][A-Za-z0-9 ,':()-]*)*[.?!]$"
       },
     })
   let jsonSchema = schema()

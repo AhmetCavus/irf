@@ -11,6 +11,7 @@ WORKDIR /app/admin
 COPY admin/package*.json ./
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
     npm ci --ignore-scripts --no-audit --no-fund
+COPY core/score.ts /app/core/score.ts
 COPY admin ./
 RUN npm run build
 

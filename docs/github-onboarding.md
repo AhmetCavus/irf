@@ -60,9 +60,37 @@ The connection name is the only setting the administrator needs in IRF. Keys and
 
 ## Read a review
 
-The GitHub comment opens with a short description when IRF has a valid source reference. It highlights high-impact risks and failed trusted checks. Style suggestions and minor findings stay out. IRF never requests changes or decides whether you can merge.
+A manual review compares the declared proposal with the changed implementation. It calls out one decision to explore, a concrete check, consequential risks and any specific strength the reviewer can support. Open **Review details** for the selected task, code references, scope, limitations and CI evidence. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
 
-The bar counts changed files included in the review request. Even a full bar can appear alongside **Incomplete analysis** if IRF could not validate the response. Open **Review details** for skipped files, source links and CI evidence. A criterion without a linked check has no CI result. Use **Full diff** to inspect all changes.
+To review against a proposal, include the following four lines in the PR description, replacing the example values with your own. The task IDs must occur in the linked change's tasks file. Use `partial` for a subset of the work.
+
+```text
+Proposal: openspec/changes/safe-payment-retries/proposal.md
+Tasks: 1.1, 1.2
+Delivery: partial
+Evidence: retry-success, response-loss
+```
+
+Ask for a fresh review with `/irf review` after updating the PR. A missing declaration allows feedback on behavior only. Reviewers can question a risky choice in the proposal. Their interpretation can be wrong, so check the linked implementation.
+
+### How scoring works
+
+| Category | Weight | Basis |
+| --- | ---: | --- |
+| Proposal fulfillment | 40 | Does the actual user experience deliver the declared scope? |
+| Implementation quality | 20 | How directly does the design solve the problem? |
+| Reliability | 25 | What happens when the critical path fails? |
+| Test confidence | 15 | Share of verified outcomes among passed and failed criteria linked to trusted CI on this revision |
+
+The first three ratings use five levels from broken (0), weak (25), mixed (50) and sound (75) to strong (100). IRF caps reliability at 50 for a supported high-impact risk. Minor findings, formatting and checklist completion have no scoring rule. IRF divides the weighted sum by the active weights and rounds to the nearest point. Unavailable CI outcomes never count as failures. With no trusted outcomes, the other categories share 85 points of weight. Coverage and evidence limits remain visible.
+
+IRF withholds a score when it cannot support the comparison, including missing patches, reduced context, invalid references, a missing declaration or an unknown rating. The file bar counts files included in the request. A full bar alone says nothing about the result.
+
+**Dashboard** shows the latest retained review. In **Reviews**, expand a card to inspect the breakdown. A delta compares a distinct scored head on the same PR, installation and repository with matching target, policy, task scope, specification snapshot and set of evaluated criteria. Improving a score can earn a badge. It never confirms a fix. Scores belong to the PR, and no developer ranking is kept. Older records remain unscored. The GitHub link always opens the latest comment.
+
+![Synthetic desktop review showing a score increasing from 74 to 95](artwork/review-card.png)
+
+[Mobile example](artwork/review-card-mobile.png)
 
 ## Pause, upgrade and recover
 

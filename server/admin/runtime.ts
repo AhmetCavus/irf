@@ -86,6 +86,7 @@ export function managedSession(setup: Onboarding, record: RecordActivity) {
           return {
             jobs,
             generate,
+            previous: jobs.previous,
             policy: scope.policy,
             beforePublish: scope.verify,
             github: {

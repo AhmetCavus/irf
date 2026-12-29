@@ -27,6 +27,19 @@ export function jobRepository(policy: Policy) {
   }
   return {
     ...jobs,
+    async previous(pr: number, head: string, basis: string) {
+      const row = await records.findOne(
+        {
+          'facts.installation': policy.installationId,
+          'facts.repository': policy.repositoryId,
+          'facts.pr': pr,
+          'facts.head': { ne: head },
+          'facts.scoreBasis': basis,
+        },
+        { sort: { field: 'facts.created', direction: 'desc' } },
+      )
+      return row && row.expires.getTime() > Date.now() ? row.facts.score?.total : undefined
+    },
     async record(facts: History) {
       const expires = new Date(facts.created + policy.retentionDays * 86400000)
       await records.insertIfAbsent({ key: facts.key, facts, expires })

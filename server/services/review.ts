@@ -1,5 +1,5 @@
 import type { ReviewStage } from './activity.ts'
-import { history, type History } from './history.ts'
+import { history, scoreBasis, type History } from './history.ts'
 import { analyze, type Generate } from '../../core/analysis.ts'
 import { evidence } from '../../core/evidence.ts'
 import { inventory } from '../../core/inventory.ts'
@@ -11,6 +11,7 @@ import { claim, identity, owns, release, transition, type Job, type Jobs, type P
 
 type Github = ReturnType<typeof githubRepository>
 export type Services = {
+  previous?: (pr: number, head: string, basis: string) => Promise<number | undefined>
   record: (facts: History) => Promise<void>
   jobs: Jobs
   github: Github
@@ -90,7 +91,11 @@ async function processJob(services: Services, job: Job, stage: (value: ReviewSta
     unchanged && job.state === 'queued' && (await authorized())
       ? await collect(services, job, live, config)
       : null
-  const report = collected && compose(collected.review)
+  const previous =
+    collected && collected.review.analysis.comparison
+      ? await services.previous?.(job.pr, live.head, scoreBasis(collected.review, config))
+      : undefined
+  const report = collected && compose(collected.review, previous)
   stage('Finding existing report')
   const id = await github.reportId(job.pr, job.commentId)
   const fresh = async () =>

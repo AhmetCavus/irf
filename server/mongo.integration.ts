@@ -24,8 +24,14 @@ const { default: reviews } = await import('./models/review.model.ts')
 const { default: records } = await import('./models/history.model.ts')
 for (const collection of [reviews, records]) {
   const indexes = await collection.model.collection.indexes()
-  assert.ok(indexes.some((i) => i.key.key === 1 && i.unique), collection.name)
-  assert.ok(indexes.some((i) => i.key.expires === 1 && i.expireAfterSeconds === 0), collection.name)
+  assert.ok(
+    indexes.some((i) => i.key.key === 1 && i.unique),
+    collection.name,
+  )
+  assert.ok(
+    indexes.some((i) => i.key.expires === 1 && i.expireAfterSeconds === 0),
+    collection.name,
+  )
 }
 const policy = parsePolicy(example)
 const jobs = jobRepository(policy)
@@ -91,5 +97,30 @@ const assessment = {
 }
 assert.deepEqual(compareFocus(assessment, rows[0].facts).bypassOnly, [1])
 assert.equal(rows[0].expires.getTime(), facts.created + policy.retentionDays * 86400000)
+const scored = {
+  ...facts,
+  key: 'trial',
+  scoreBasis: 'compatible',
+  score: {
+    total: 85,
+    values: { delivery: 100, engineering: 75, reliability: 75, tests: 75 },
+    serious: false,
+    limited: false,
+    passed: 3,
+    failed: 1,
+  },
+}
+await jobs.record(scored)
+assert.equal(await restarted.previous(42, 'later', 'compatible'), 85)
+assert.equal(await restarted.previous(42, facts.head, 'compatible'), undefined)
+assert.equal(await restarted.previous(42, 'later', 'other'), undefined)
+assert.equal(await restarted.previous(43, 'later', 'compatible'), undefined)
+for (const other of [
+  { repositoryId: policy.repositoryId + 1 },
+  { installationId: policy.installationId + 1 },
+])
+  assert.equal(await jobRepository({ ...policy, ...other }).previous(42, 'later', 'compatible'), undefined)
+await jobs.record({ ...scored, key: 'expired', scoreBasis: 'expired', created: 1 })
+assert.equal(await restarted.previous(42, 'later', 'expired'), undefined)
 console.log('Yappio startup indexes, job isolation, leases, replay, history and retention passed')
 process.exit(0)

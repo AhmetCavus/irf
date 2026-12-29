@@ -13,6 +13,7 @@ import {
   type Report,
   type EventRow,
 } from './common'
+import { ReviewCard } from './review-card'
 import { PreferencesEditor } from './preferences'
 
 function Events({ items }: { items: EventRow[] }) {
@@ -89,6 +90,15 @@ export function Dashboard({ status, go, view }: Props & { view: View }) {
           </section>
         ))}
       </div>
+      {view.latestReview && (
+        <div>
+          <div className="split">
+            <h2>Latest review</h2>
+            <Button onClick={() => go('Reviews')}>All reviews</Button>
+          </div>
+          <ReviewCard key={view.latestReview.at} report={view.latestReview} />
+        </div>
+      )}
       <div className="overview">
         <section>
           <div className="split">
@@ -183,6 +193,7 @@ function Inventory({ items, ...props }: Props & { items: Repository[] }) {
 }
 function Reports({ items }: { items: Report[] }) {
   return items.map((r, i) => {
+    if (r.comment) return <ReviewCard key={r.name + '-' + r.at + '-' + r.pr} report={r} />
     const pull = 'https://github.com/' + r.name + '/pull/' + r.pr
     return (
       <div className="line" key={i}>

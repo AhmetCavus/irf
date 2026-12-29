@@ -1,5 +1,6 @@
 import type { Analysis } from './analysis.ts'
 import type { Evidence } from './evidence.ts'
+import { evaluate, achievement, rubric, type Score } from './score.ts'
 import { focus } from './focus.ts'
 import type { Inventory } from './inventory.ts'
 import { evolution, type Intent, type Requirement } from './specification.ts'
@@ -47,7 +48,14 @@ function fileProgress(included: number, total: number) {
   return `\`${bar}\` **${included} of ${total}** ${total === 1 ? 'file' : 'files'} included in the review request`
 }
 
-export function compose(review: Review) {
+// An immutable public illustration. No repo name, rating or user data in the request.
+const artwork =
+  'https://raw.githubusercontent.com/AhmetCavus/irf/b25ce1011788f6dfe6087c366567b7f295b8a6a1/docs/artwork/review.svg'
+
+export function compose(review: Review, previous?: number) {
+  const evaluation = evaluate(review)
+  const score: Score | undefined = evaluation && { ...evaluation, previous }
+
   const { inventory, analysis, intent, head, base, target, pr } = review
   const { scope } = intent
   const view = focus(inventory, { ...analysis, groups: analysis.groups.filter((g) => g.severity === 'high') })
@@ -76,9 +84,43 @@ export function compose(review: Review) {
     link(r.path, sha, r.line)
   const summary: string[] = []
   const rows: string[] = []
-  const { overview } = analysis
+  const { overview, comparison, strength, challenge } = analysis
+  const illustrated = Boolean(challenge && overview)
+  let title = 'IRF review'
+  if (illustrated) {
+    title += score ? ' · ' + score.total + '/100' : ' · Unscored'
+    if (score && previous !== undefined) {
+      const change = score.total - previous
+      title = 'IRF review · ' + previous + ' → ' + score.total + ' (' + (change > 0 ? '+' : '') + change + ')'
+    }
+  }
+  if (score) {
+    rows.push('#### How the score works', '', '| Category | Score | Weight |', '| --- | ---: | ---: |')
+    for (const { title, weight, key } of rubric) {
+      const value = score.values[key]
+      rows.push(`| ${title} | ${value ?? 'Unrated'} | ${value === null ? '—' : weight} |`)
+    }
+    rows.push(
+      '',
+      'The reviewer rates the declared scope, design and reliability from broken (0) to strong (100) in steps of 25. A high-impact risk caps reliability at 50. Only passed and failed trusted criteria count toward test confidence. Unrated categories carry no weight.',
+      '',
+    )
+    if (previous !== undefined)
+      rows.push(
+        'Compared with the last scored revision with matching scope and evidence. A change in score does not confirm a fix.',
+        '',
+      )
+  }
   if (overview) {
-    summary.push(safe(overview.text))
+    if (comparison && scope) {
+      summary.push(
+        '**The promise** · ' + safe(comparison.promise) + '  \n**What ships** · ' + safe(comparison.judgment),
+      )
+      rows.push(
+        'Decisive task · ' + link(scope.path, head, undefined, comparison.task) + ' · ' + safe(overview.text),
+        '',
+      )
+    } else summary.push(safe(overview.text))
     const { file, side, line } = overview.anchor
     rows.push('Overview source · ' + fileLink(file, side, line), '')
   }
@@ -92,7 +134,31 @@ export function compose(review: Review) {
     const sources = anchors.map((a) => fileLink(a.file, a.side, a.line)).join(' · ')
     rows.push(`Finding ${i + 1} · ${safe(observation)} ${sources}`, '')
   }
-  if (!view.groups.length) {
+  if (challenge && overview) {
+    const { file, side, line } = overview.anchor
+    summary.push('**Try this** · ' + safe(challenge) + '  \n' + fileLink(file, side, line, true))
+    if (!comparison)
+      summary.push(
+        scope
+          ? 'Behavior review only. The proposal could not be assessed.'
+          : 'Behavior review only. Link the proposal and tasks in the PR description to compare them.',
+      )
+    else if (!score) summary.push('There is too little evidence to score the full scope.')
+    else if (score.limited) summary.push('Limited CI evidence · Missing checks carry no penalty.')
+  }
+  const badge = score && achievement(score)
+  if (strength) {
+    const { file, side, line } = strength.anchor
+    summary.push(
+      '**' +
+        (badge ? '🏅 ' + badge : 'Worth keeping') +
+        '** · ' +
+        safe(strength.text) +
+        ' · ' +
+        fileLink(file, side, line, true),
+    )
+  } else if (badge) summary.push('🏅 **' + badge + '**')
+  if (!view.groups.length && !illustrated) {
     if (!analysis.examined.length || analysis.issue === 'Excluded invalid changed-line anchors') {
       summary.push('IRF could not verify the changes. Please review the full diff manually.')
     } else {
@@ -189,11 +255,15 @@ export function compose(review: Review) {
   }
   rows.push('', `Reviewed head \`${head}\` against \`${target}\`.`, '', 'Retry with `/irf review`.')
   const progress = fileProgress(analysis.included ?? analysis.examined.length, inventory.total)
-  if (progress) summary.push(progress)
+  if (progress) (illustrated ? rows : summary).push(progress)
   const maxLength = 64000
   const heading = (partial: boolean) =>
     [
-      marker + '\n### IRF review',
+      marker +
+        '\n' +
+        (illustrated ? `<img align="right" width="116" alt="" src="${artwork}">\n\n` : '') +
+        '### ' +
+        title,
       ...summary,
       [diff, partial && 'Incomplete analysis', 'IRF does not block merging.'].filter(Boolean).join(' · '),
       '<details>\n<summary>Review details</summary>',
@@ -210,5 +280,5 @@ export function compose(review: Review) {
     }
     body += close
   }
-  return { body, view, gaps, truncated }
+  return { body, view, gaps, truncated, score }
 }
