@@ -7,7 +7,7 @@ import { evolution, type Intent, type Requirement } from './specification.ts'
 export const marker = '<!-- irf-observe-v1 -->'
 export const refresh =
   marker +
-  '\n## IRF · Observe · Refresh needed\nInputs changed. Request `/irf review` on the ready PR. No IRF merge condition.'
+  '\n### IRF review\n\nThis PR has changed since the last review. Comment `/irf review` for an update. IRF does not block merging.'
 
 export type Review = {
   repository: string
@@ -37,20 +37,31 @@ const urlPath = (path: string) =>
     .map((s) => encodeURIComponent(s).replace(/\(/g, '%28').replace(/\)/g, '%29'))
     .join('/')
 
+function fileProgress(included: number, total: number) {
+  if (!total || included > total) return ''
+  // A full bar means all files fit in the request, never that a review passed.
+  const width = Math.min(total, 14)
+  const scaled = Math.round((width * included) / total)
+  const filled = included === total ? width : Math.min(width - 1, Math.max(included ? 1 : 0, scaled))
+  const bar = '█'.repeat(filled) + '░'.repeat(width - filled)
+  return `\`${bar}\` **${included} of ${total}** ${total === 1 ? 'file' : 'files'} included in the review request`
+}
+
 export function compose(review: Review) {
   const { inventory, analysis, intent, head, base, target, pr } = review
   const { scope } = intent
-  const view = focus(inventory, analysis)
+  const view = focus(inventory, { ...analysis, groups: analysis.groups.filter((g) => g.severity === 'high') })
   const delta = evolution(intent)
   const gaps = [...review.gaps, ...intent.gaps, ...inventory.gaps, ...analysis.gaps]
   const repo = 'https://github.com/' + review.repository
   const diff = `[Full diff](${repo}/pull/${pr}/files)`
-  const link = (path: string, sha: string, line?: number) =>
-    `[${safe(path)}${line ? ':' + line : ''}](${repo}/blob/${sha}/${urlPath(path)}${line ? '#L' + line : ''})`
-  const fileLink = (index: number, side?: string, line?: number) => {
+  const link = (path: string, sha: string, line?: number, label = path) =>
+    `[${safe(label)}${line ? ':' + line : ''}](${repo}/blob/${sha}/${urlPath(path)}${line ? '#L' + line : ''})`
+  const fileLink = (index: number, side?: string, line?: number, short = false) => {
     const f = inventory.files[index]
     const left = side === 'base' || f.status === 'removed'
-    return link(left ? (f.previous ?? f.path) : f.path, left ? base : head, line)
+    const path = left ? (f.previous ?? f.path) : f.path
+    return link(path, left ? base : head, line, short ? path.split('/').at(-1)?.slice(-80) : path)
   }
   const guarantee = (r: Requirement, sha: string) =>
     safe(
@@ -63,66 +74,47 @@ export function compose(review: Review) {
     ) +
     ' ' +
     link(r.path, sha, r.line)
-  const lead = view.groups[0]
-  const rows = [
-    marker,
-    '## IRF · Observe · ' + (gaps.length ? 'Incomplete analysis' : 'Assisted review'),
-    `Head ${head} · target ${target} · ${diff} · No IRF merge condition`,
-    '',
-    lead
-      ? safe(lead.observation + ' ' + lead.impact)
-      : `${inventory.files.length} paths inventoried. Behaviour and impact remain unverified.`,
-    '### Proposal and scope',
-  ]
-  if (scope)
-    rows.push(
-      `${link(scope.path, head)} · ${scope.delivery} · tasks ${safe(scope.tasks.join(', '))}`,
-      'Deferred tasks — ' + (safe(intent.deferred.join(', ')) || 'none identified'),
+  const summary: string[] = []
+  const rows: string[] = []
+  const { overview } = analysis
+  if (overview) {
+    summary.push(safe(overview.text))
+    const { file, side, line } = overview.anchor
+    rows.push('Overview source · ' + fileLink(file, side, line), '')
+  }
+  for (const [i, finding] of view.groups.entries()) {
+    const { observation, impact, inspect, anchors } = finding
+    const first = anchors[0]
+    const source = fileLink(first.file, first.side, first.line, true)
+    const text = `**${safe(impact)}**  \n${safe(inspect)}`
+    if (i < 2) summary.push(`${text} · ${source}`)
+    else rows.push(text, '')
+    const sources = anchors.map((a) => fileLink(a.file, a.side, a.line)).join(' · ')
+    rows.push(`Finding ${i + 1} · ${safe(observation)} ${sources}`, '')
+  }
+  if (!view.groups.length) {
+    if (!analysis.examined.length || analysis.issue === 'Excluded invalid changed-line anchors') {
+      summary.push('IRF could not verify the changes. Please review the full diff manually.')
+    } else {
+      summary.push('IRF found no high-impact issues in the changes it reviewed.')
+    }
+  }
+  const failed = review.evidence.filter((e) => e.state === 'failed').length
+  if (failed)
+    summary.push(
+      `**CI failed** for ${failed} ${failed === 1 ? 'criterion' : 'criteria'}. See the check results below.`,
     )
-  if (scope) rows.push('Expected evidence — ' + safe(scope.evidence.join(', ')))
-  if (intent.provisional)
-    rows.push('Provisional proposal. Existing project constraints still apply. Baseline compliance unknown.')
-  if (scope?.delivery === 'final')
-    rows.push('Final delivery requested — whole-proposal verification pending.')
-  if (delta.changes.length) {
-    rows.push('### Specification changes', delta.warning ?? 'Rationale documented. Human acceptance pending.')
-    for (const { kind, before, after } of delta.changes)
-      rows.push(
-        '- **' +
-          kind +
-          '** ' +
-          [before && 'Prior ' + guarantee(before, target), after && 'Candidate ' + guarantee(after, head)]
-            .filter(Boolean)
-            .join(' → '),
-      )
-  }
-  rows.push('### Deterministic evidence')
-  if (!review.evidence.length) rows.push('No resolved criteria. Evidence unverified.')
-  for (const e of review.evidence) {
-    const source = 'producer' in e ? ` · App ${e.producer} · workflow ${e.workflow} · ${safe(e.job)}` : ''
-    const run =
-      'run' in e && e.run
-        ? ` · [attempt ${e.attempt}](${repo}/actions/runs/${e.run}/attempts/${e.attempt})`
-        : ''
-    rows.push(`- ${safe(e.criterion)} — **${e.state}** (${safe(e.reason)})${source}${run}`)
-  }
-  rows.push('### Advisory findings')
-  for (const g of view.groups) {
-    const anchors = g.anchors.map((a) => fileLink(a.file, a.side, a.line)).join(' · ')
-    rows.push(`- **${g.severity}** ${anchors} — ${safe(g.observation + ' ' + g.impact + ' ' + g.inspect)}`)
-  }
-  if (!view.groups.length) rows.push('No grounded findings available.')
-  for (const pair of view.related)
-    rows.push(
-      '- Inspect implementation and regression coverage together — ' +
-        pair.map((i) => fileLink(i)).join(' · '),
-    )
+  const extra = view.groups.length - 2
+  if (extra > 0)
+    summary.push(`${extra} more high-impact finding${extra === 1 ? '' : 's'} in the details below.`)
+
   rows.push(
-    '### Coverage',
+    '#### Files and coverage',
+    '',
     `${inventory.files.length}/${inventory.total} paths inventoried · ${analysis.examined.length} sent in a validated review · ` +
-      (view.bypass ? 'single file, selection bypassed · ' + diff : `${view.selected.size} in focus`),
+      (view.bypass ? 'single file, selection bypassed' : `${view.selected.size} in focus`),
+    '',
   )
-  for (const gap of gaps) rows.push('- Gap — ' + safe(gap))
   for (const f of [...inventory.files].sort((a, b) => Number(b.mandatory) - Number(a.mandatory))) {
     const tags = [
       f.status,
@@ -137,21 +129,86 @@ export function compose(review: Review) {
       `- ${f.previous ? link(f.previous, base) + ' → ' : ''}${fileLink(f.index)} · ${tags.filter(Boolean).join(' · ')}`,
     )
   }
-  rows.push('', diff + ' · Human review required. Retry with `/irf review`.')
-  let body = rows.join('\n')
-  const truncated = body.length > 64000
+
+  for (const pair of view.related)
+    rows.push('- Review together · ' + pair.map((i) => fileLink(i)).join(' · '))
+  if (gaps.length) {
+    rows.push('', '#### Review limits', '')
+    for (const gap of new Set(gaps)) rows.push('- ' + safe(gap))
+  }
+  if (scope || intent.provisional) rows.push('', '#### Proposal and scope', '')
+  if (scope)
+    rows.push(
+      `${link(scope.path, head)} · ${scope.delivery} · tasks ${safe(scope.tasks.join(', '))}`,
+      'Deferred tasks — ' + (safe(intent.deferred.join(', ')) || 'none identified'),
+    )
+  if (scope) rows.push('Expected evidence — ' + safe(scope.evidence.join(', ')))
+  if (intent.provisional)
+    rows.push('Provisional proposal. Existing project constraints still apply. Baseline compliance unknown.')
+  if (scope?.delivery === 'final')
+    rows.push('Final delivery requested — whole-proposal verification pending.')
+  if (delta.changes.length) {
+    rows.push(
+      '',
+      '#### Specification changes',
+      '',
+      delta.warning ?? 'Rationale documented. Human acceptance pending.',
+    )
+    for (const { kind, before, after } of delta.changes)
+      rows.push(
+        '- **' +
+          kind +
+          '** ' +
+          [before && 'Prior ' + guarantee(before, target), after && 'Candidate ' + guarantee(after, head)]
+            .filter(Boolean)
+            .join(' → '),
+      )
+  }
+  rows.push('', '#### CI evidence', '')
+  if (!review.evidence.length) rows.push('No criteria could be verified.')
+  const unmapped: string[] = []
+  for (const e of review.evidence) {
+    if (e.reason === 'No trusted mapping' && e.state === 'unverified') {
+      unmapped.push(safe(e.criterion))
+      continue
+    }
+    const source = 'producer' in e ? ` · App ${e.producer} · workflow ${e.workflow} · ${safe(e.job)}` : ''
+    const run =
+      'run' in e && e.run
+        ? ` · [attempt ${e.attempt}](${repo}/actions/runs/${e.run}/attempts/${e.attempt})`
+        : ''
+    rows.push(`- ${safe(e.criterion)} — **${e.state}** (${safe(e.reason)})${source}${run}`)
+  }
+  if (unmapped.length) {
+    rows.push(
+      '',
+      `${unmapped.length} ${unmapped.length === 1 ? 'criterion has' : 'criteria have'} no linked CI check.`,
+      '',
+    )
+    for (const criterion of unmapped) rows.push('- ' + criterion)
+  }
+  rows.push('', `Reviewed head \`${head}\` against \`${target}\`.`, '', 'Retry with `/irf review`.')
+  const progress = fileProgress(analysis.included ?? analysis.examined.length, inventory.total)
+  if (progress) summary.push(progress)
+  const maxLength = 64000
+  const heading = (partial: boolean) =>
+    [
+      marker + '\n### IRF review',
+      ...summary,
+      [diff, partial && 'Incomplete analysis', 'IRF does not block merging.'].filter(Boolean).join(' · '),
+      '<details>\n<summary>Review details</summary>',
+    ].join('\n\n')
+  const close = '\n\n</details>'
+  let body = heading(gaps.length > 0) + '\n\n' + rows.join('\n') + close
+  const truncated = body.length > maxLength
   if (truncated) {
     gaps.push('Comment size limit')
-    body =
-      refresh.replace('Refresh needed', 'Incomplete analysis') +
-      '\nComment size limit. Some items omitted. ' +
-      diff +
-      '\n' +
-      rows
-        .slice(2)
-        .join('\n')
-        .slice(0, 62500)
-        .replace(/\n[^\n]*$/, '')
+    body = heading(true) + '\n\nSome details exceeded the comment size limit. See the full diff.\n'
+    for (const row of rows) {
+      if (body.length + row.length + 1 + close.length > maxLength) break
+      body += '\n' + row
+    }
+    body += close
   }
   return { body, view, gaps, truncated }
 }

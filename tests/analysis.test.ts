@@ -34,7 +34,7 @@ test('V-14 V-15 outage, bounds, invalid anchors and copied source return no mode
   assert.equal(calls, 1)
   for (const change of [
     { anchors: [{ file: 0, side: 'head', line: 4 }] },
-    { impact: 'PRIVATE-CANARY-991' },
+    { impact: 'PRIVATE-CANARY-991.' },
     { extra: 'secret' },
     { impact: 'Markup <is rejected>' },
   ]) {
@@ -85,6 +85,8 @@ test('oversized standing requirements leave room for changed requirements and us
     for (const name of ['observation', 'impact', 'inspect']) {
       const pattern = new RegExp(fields[name].pattern)
       assert.match('Inspect the retry path.', pattern)
+      assert.doesNotMatch('First sentence. Second sentence.', pattern)
+      assert.doesNotMatch('The response was cut off in the', pattern)
       assert.doesNotMatch('source/path.ts', pattern)
       assert.doesNotMatch('return { data };', pattern)
     }
@@ -161,11 +163,26 @@ test('partial anchor handling still rejects a response that echoes private sourc
   const review = await analyze(policy.local, intent, files, async () => ({
     groups: [
       concern,
-      { ...concern, observation: 'PRIVATE-CANARY-991', anchors: [{ file: 0, side: 'head', line: 9 }] },
+      { ...concern, observation: 'PRIVATE-CANARY-991.', anchors: [{ file: 0, side: 'head', line: 9 }] },
     ],
   }))
   assert.deepEqual(review.groups, [])
   assert.deepEqual(review.examined, [])
   assert.equal(review.issue, 'Rejected model output')
   assert.doesNotMatch(JSON.stringify(review), /CANARY/)
+})
+
+test('an overview must be anchored in the submitted patch and cannot disclose source', async () => {
+  for (const overview of [
+    { text: 'Checkout retries interrupted payments.', anchor: { file: 0, side: 'head', line: 9 } },
+    { text: 'PRIVATE-CANARY-991.', anchor: concern.anchors[0] },
+    { text: 'One change. A second unrelated sentence.', anchor: concern.anchors[0] },
+    { text: 'Extra words '.repeat(15) + 'end.', anchor: concern.anchors[0] },
+  ]) {
+    const review = await analyze(policy.local, intent, files, async () => ({ overview, groups: [] }))
+    assert.equal(review.overview, undefined)
+    assert.equal(review.examined.length, 0)
+    assert.ok(review.gaps.length)
+    assert.doesNotMatch(JSON.stringify(review), /CANARY/)
+  }
 })

@@ -58,6 +58,12 @@ The workspace checks local status every 30 seconds while visible. Use **Refresh 
 
 The connection name is the only setting the administrator needs in IRF. Keys and endpoint addresses stay on the server. Existing direct-model policies remain usable until you switch. Without Yoster, leave inference disabled or supply the same `APP_AGENTS` configuration privately.
 
+## Read a review
+
+The GitHub comment opens with a short description when IRF has a valid source reference. It highlights high-impact risks and failed trusted checks. Style suggestions and minor findings stay out. IRF never requests changes or decides whether you can merge.
+
+The bar counts changed files included in the review request. Even a full bar can appear alongside **Incomplete analysis** if IRF could not validate the response. Open **Review details** for skipped files, source links and CI evidence. A criterion without a linked check has no CI result. Use **Full diff** to inspect all changes.
+
 ## Pause, upgrade and recover
 
 **Pause** on a repository affects that queue only. **Pause account** stops new review work while preserving repository choices. Processing checks access and current policy before publication. An outbound GitHub write already sent cannot be recalled. While paused, use **Update credentials** to replace the key for the same App. **Resume account** requires confirmation and rechecks the enabled repositories. The account, operator and webhook destination remain pinned.

@@ -1,11 +1,11 @@
 # Account administration verification
 
-This covers [account-based-admin-frontend](../openspec/changes/account-based-admin-frontend/proposal.md), tasks 1.1–1.4, 2.1–2.3, 3.1–3.4, 4.1–4.2 and 5.1–5.3. The previous single-selection limit prevented an operator from managing a second project. The new boundary is one verified installation with explicit per-repository review controls. The App owner and human operator may be different people.
+This covers [account-based-admin-frontend](../openspec/changes/account-based-admin-frontend/proposal.md), tasks 1.1–1.4, 2.1–2.3, 3.1–3.4, 4.1–4.2, 5.1–5.3 and 6.1–6.3. The previous single-selection limit prevented an operator from managing a second project. The new boundary is one verified installation with explicit per-repository review controls. The App owner and human operator may be different people.
 
 ## Automated checks
 
 - `npm run check`, `npm run check:host`, `npm run check --prefix admin` and `npm run build --prefix admin` passed. Install the root and admin dependencies first. The host and admin builds need the private registry for Yappio and its browser client.
-- `npm test` passed 64 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
+- `npm test` passed 72 tests. `tests/account.test.ts` covers migration, rollback, access changes, activity redaction and retention. `tests/onboarding.test.ts` covers identity, pagination, a later page failing, shared hook reuse, overrides and stale confirmations. `tests/managed.test.ts` covers signed installation changes, concurrent requests, replays, queue rotation and the publication guard.
 - `openspec validate --all --strict` passed the change and both existing specifications.
 
 ## Disposable deployment exercise
@@ -39,6 +39,12 @@ On the managed host, loopback login, reload, cookie rotation and two-tab sign-ou
 - **5.2** A live retry recorded HTTP 403 while posting a GitHub comment. The installation granted Issues write and Pull requests read. The new build checks for Pull requests write before reviewing, scopes read and publish tokens separately and retains the pending request while access is blocked. The browser displayed the installation warning, stage, status and pending PR. After the owner approved Pull requests write, the pending job published one comment in about 25 seconds. The dashboard recorded one incomplete report and no waiting jobs. The report contained no validated model findings.
 - **5.3** A read-only replay found one invalid line among ten references. Regression tests verify that supported references survive, unsupported file sides are excluded and copied source still invalidates the response. A live read-only replay with the deployed build retained one finding with three valid references, excluded one invalid reference and covered nine patches within a 31,761-byte request. The published comment was left intact. Missing proposal metadata, unavailable patches and reduced context still require explicit coverage warnings.
 - A disposable two-repository run used 70 KB of standing specification text, a synthetic structured agent, duplicate deliveries and a simulated HTTP 403 on each first publication. Each repository published one mock report on retry. Activity showed the failure stage and HTTP status without the canary error payload. Reviews showed the reduced context warning on both reports.
+
+## Readable review reports
+
+- **6.1** Automated cases cover zero findings, excluded low and medium severity suggestions, invalid references, source protection and a simulated trusted CI failure. An unsupported finding prevents an all-clear even with a valid overview. On the deployed service, two synthetic examples yielded short overviews. The rendered report omitted a medium concern about accepting zero and highlighted a high-impact currency conversion error. Neither trial posted to GitHub.
+- **6.2** Updated one authorized report in place with a description and manual check drawn from the PR. Its comment ID and incomplete status were preserved. All 45 criteria without check mappings remained available in the details. No new review ran. Tests cover oversized reports and the full-diff link.
+- **6.3** GitHub's rendered HTML confirmed the coverage bar, text count, collapsed details and full-diff link. Nine of fourteen files fit in the original request. The result could not be validated. The progress test verifies that these counts remain independent.
 
 ## Migration and remaining checks
 

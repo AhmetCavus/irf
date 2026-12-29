@@ -28,3 +28,9 @@
 - [x] 5.1 Preserve usable changed lines when specification context exceeds the configured request budget. Disclose every reduction and keep full deterministic coverage independent of the model.
 - [x] 5.2 Show safe review failure stages and HTTP status in Activity. Verify publication and retry behavior on the pending manual review without weakening the publication guard.
 - [x] 5.3 Exclude invalid line references without losing independently grounded findings. Disclose discarded references and keep the result incomplete.
+
+## 6. Readable, advisory GitHub reports
+
+- [x] 6.1 Lead with a grounded overview and only high-impact risks. Allow no findings. Keep minor feedback out, retain full-diff access and disclose incomplete review.
+- [x] 6.2 Collapse evidence and file details, preserve current report identity and verify in-place formatting on the authorized PR. Leave GitHub merge rules unchanged.
+- [x] 6.3 Show a compact, accessible file coverage indicator independent of review validation and merge eligibility.

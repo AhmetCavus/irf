@@ -85,7 +85,7 @@ test('V-01 V-07 one effective report per ready PR and direct changed-line links'
   assert.match(text, /duplicate charges/)
   assert.match(text, /Writer.ts#L41/)
   assert.match(text, /pull\/42\/files/)
-  assert.match(text, /Deterministic evidence/)
+  assert.match(text, /#### CI evidence/)
   await send({ ...payload, comment: { ...payload.comment, id: 2 } })
   await work(services, job().key)
   assert.equal(publications[1].id, 100)
@@ -172,7 +172,7 @@ test('V-02 V-03 missing and ambiguous single-file declarations explain the repai
     const text = p.publications[0].text
     assert.match(text, /Supply exactly one Proposal/)
     assert.doesNotMatch(text, /proposal complete|compliant/i)
-    assert.match(text, /No IRF merge condition/)
+    assert.match(text, /IRF does not block merging/)
   }
 })
 
@@ -288,14 +288,14 @@ test('V-10 V-12 V-13 advisory severity cannot change current evidence', async ()
     await p.run()
     reports.push(p.publications[0].text)
   }
-  assert.equal(reports[0].split('### Advisory')[0], reports[1].split('### Advisory')[0])
+  assert.equal(reports[0].split('#### CI evidence')[1], reports[1].split('#### CI evidence')[1])
   assert.match(reports[1], /R2 — \*\*verified/)
-  assert.match(reports[1], /\*\*high\*\*/)
+  assert.match(reports[1], /Charges may repeat/)
   assert.match(reports[2], /R1 — \*\*unverified/)
   assert.match(reports[3], /R1 — \*\*pending.*App 4001/)
 })
 
-test('checkout PR 42 groups the writer, failure test and caller and lists all six paths', async () => {
+test('checkout PR 42 groups the high-impact writer and failure test while retaining all six paths', async () => {
   const p = pilot()
   const paths = [
     'src/payments/PaymentService.ts',
@@ -347,8 +347,12 @@ test('checkout PR 42 groups the writer, failure test and caller and lists all si
   await p.run()
   const text = p.publications[0].text
   for (const path of paths) assert.ok(text.includes(path))
-  assert.match(text, /PaymentService.ts#L41.*PaymentService.test.ts#L66.*Duplicate charges/)
-  assert.match(text, /6\/6 paths inventoried.*3 in focus/)
+  assert.match(text.split('<details>')[0], /Duplicate charges[\s\S]*PaymentService.ts#L41/)
+  assert.doesNotMatch(text.split('<details>')[0], /Retries generate a fresh key/)
+  assert.match(text.split('<details>')[1], /Retries generate a fresh key/)
+  assert.match(text, /PaymentService.ts#L41.*PaymentService.test.ts#L66/)
+  assert.doesNotMatch(text, /Ambiguous status/)
+  assert.match(text, /6\/6 paths inventoried.*2 in focus/)
   assert.match(text, /R1 — \*\*verified/)
   assert.match(text, /R2 — \*\*unverified/)
 })
@@ -490,7 +494,7 @@ test('publication retains a valid link, discloses a bad citation and excludes it
   p.services.generate = async () => ({
     groups: [
       {
-        severity: 'medium',
+        severity: 'high',
         observation: 'Retries use a new key.',
         impact: 'Charges may repeat.',
         inspect: 'Check the retry path.',
@@ -509,4 +513,139 @@ test('publication retains a valid link, discloses a bad citation and excludes it
   assert.match(text, /1 invalid changed-line anchor/)
   assert.doesNotMatch(text, /#L999/)
   assert.doesNotMatch(JSON.stringify(p.records), /"line":999/)
+})
+
+test('the first screen gives a human overview without routine suggestions or a merge decision', async () => {
+  const p = pilot()
+  const anchor = { file: 0, side: 'head', line: 41 }
+  const overview = { text: 'Checkout now retries interrupted payments.', anchor }
+  p.services.generate = async () => ({
+    overview,
+    groups: ['low', 'medium'].map((severity) => ({
+      severity,
+      anchors: [anchor],
+      observation: 'Spacing varies across the file.',
+      impact: 'Style is inconsistent.',
+      inspect: 'Reformat this block.',
+    })),
+  })
+  await p.run()
+  const text = p.publications[0].text
+  const [visible, details] = text.split('<details>')
+  assert.match(visible, /Checkout now retries interrupted payments/)
+  assert.match(visible, /█.*1 of 1/)
+  assert.match(visible, /no high-impact issues in the changes it reviewed/)
+  assert.match(visible, /Full diff.*does not block merging/)
+  assert.doesNotMatch(visible, /CI evidence|protected|Deferred tasks|unverified|#L41/)
+  assert.match(details, /Writer.ts#L41/)
+  assert.ok(text.endsWith('</details>'))
+  assert.doesNotMatch(text, /Spacing varies|Reformat this block|Style is inconsistent/)
+})
+
+test('the reviewer may return an anchored overview with no risks', async () => {
+  const p = pilot()
+  p.services.generate = async () => ({
+    overview: { text: 'Checkout retries interrupted payments.', anchor: { file: 0, side: 'head', line: 41 } },
+    groups: [],
+  })
+  await p.run()
+  const visible = p.publications[0].text.split('<details>')[0]
+  assert.match(visible, /Checkout retries interrupted payments/)
+  assert.doesNotMatch(visible, /could not verify/)
+})
+
+test('missing check mappings are grouped and an unavailable analysis cannot look like a clean bill of health', async () => {
+  const p = pilot()
+  p.live.body = ''
+  const specs = Array.from(
+    { length: 45 },
+    (_, i) => '### Requirement: Rule ' + i + '\nValidate\n#### Scenario: Example\nTest it',
+  ).join('\n')
+  p.services.github.documents = async () => ({
+    files: new Map([['openspec/specs/checkout/spec.md', '## Requirements\n' + specs]]),
+    gaps: [],
+  })
+  p.services.policy().bindings = []
+  p.services.generate = async () => ({})
+  await p.run()
+  const [visible, details] = p.publications[0].text.split('<details>')
+  assert.match(visible, /could not verify/)
+  assert.doesNotMatch(visible, /no high-impact issues|Rule |unverified|CI failed/)
+  assert.ok(visible.length < 350)
+  assert.match(details, /45 criteria have no linked CI check/)
+  assert.match(details, /Rule 44/)
+  assert.doesNotMatch(details, /No trusted mapping/)
+})
+
+test('large reports keep the diff, the most important risk and balanced collapsed details', async () => {
+  const p = pilot()
+  p.live.total = 600
+  p.services.github.files = async () => ({
+    base: 'b',
+    gaps: [],
+    files: Array.from({ length: 600 }, (_, i) => ({
+      path: 'src/' + i + '-long-payment-handler-name.ts',
+      status: 'modified',
+      previous: undefined,
+      changes: 1,
+      patch: '@@ -0,0 +41 @@\n+value',
+    })),
+  })
+  await p.run()
+  const text = p.publications[0].text
+  assert.ok(text.length <= 64000)
+  assert.match(text.split('<details>')[0], /duplicate charges[\s\S]*Full diff.*Incomplete analysis/)
+  assert.match(text, /comment size limit/)
+  assert.ok(text.endsWith('</details>'))
+})
+
+test('trusted CI failures stay visible without creating a merge requirement', async () => {
+  const p = pilot()
+  const run = successful()
+  run.jobs[0].conclusion = 'failure'
+  p.services.github.runs = async () => [run]
+  await p.run()
+  const [visible, detail] = p.publications[0].text.split('<details>')
+  assert.match(visible, /CI failed/)
+  assert.match(visible, /IRF does not block merging/)
+  assert.match(detail, /R1 — \*\*failed\*\*/)
+})
+
+test('a valid overview cannot hide an unsupported risk behind a clean result', async () => {
+  const p = pilot()
+  p.services.generate = async () => ({
+    overview: { text: 'Checkout retries interrupted payments.', anchor: { file: 0, side: 'head', line: 41 } },
+    groups: [
+      {
+        severity: 'high',
+        observation: 'A new key is used.',
+        impact: 'Charges may repeat.',
+        inspect: 'Check the retry path.',
+        anchors: [{ file: 0, side: 'head', line: 999 }],
+      },
+    ],
+  })
+  await p.run()
+  const [visible, detail] = p.publications[0].text.split('<details>')
+  assert.match(visible, /Checkout retries interrupted payments/)
+  assert.match(visible, /could not verify/)
+  assert.doesNotMatch(visible, /no high-impact issues|Charges may repeat/)
+  assert.match(detail, /Omitted 1 unsupported finding/)
+})
+
+test('progress counts request files independently of validated results', async () => {
+  const p = pilot()
+  p.live.total = 2
+  const files = p.services.github.files
+  p.services.github.files = async (...args) => {
+    const diff = await files(...args)
+    diff.files.push({ ...diff.files[0], path: 'image.png', patch: undefined })
+    return diff
+  }
+  p.services.generate = async () => ({})
+  await p.run()
+  const [visible, detail] = p.publications[0].text.split('<details>')
+  assert.match(visible, /█░.*1 of 2.*included in the review request/)
+  assert.match(visible, /could not verify/)
+  assert.match(detail, /0 sent in a validated review/)
 })
