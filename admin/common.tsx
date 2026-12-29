@@ -12,6 +12,8 @@ export type Status = ReturnType<Onboarding['status']>
 export type Repository = Entry & { last?: number; problem?: string }
 export type EventRow = Activity & { name?: string }
 export type Report = {
+  serious?: boolean
+  score?: import('../core/score').Score
   name: string
   pr: number
   head?: string
@@ -23,6 +25,7 @@ export type Report = {
   gaps?: number
   truncated?: boolean
   issue?: Activity['issue']
+  progress?: import('../core/passes').Progress
   attempt?: number
 }
 export type View<T = EventRow> = {
@@ -30,8 +33,10 @@ export type View<T = EventRow> = {
   items?: T[]
   more?: boolean
   last?: number
+  active?: Report
   waiting?: number
   reports?: number
+  latestReview?: Report
   failures?: number
 }
 export type Preview = {

@@ -1,3 +1,4 @@
+import type { Progress } from '../../core/passes.ts'
 import { randomUUID } from 'node:crypto'
 import { digest, type Policy } from '../../core/policy.ts'
 
@@ -35,7 +36,7 @@ export type Job = {
   requestComment?: number
   commentId?: number
   publishedDigest?: string
-  lease?: { token: string; until: number }
+  lease?: { token: string; until: number; progress?: Progress }
 }
 
 export interface Jobs {
@@ -64,11 +65,13 @@ export async function transition(
   throw new Error('Review state contention')
 }
 
+const leaseMs = 300000
+
 export function claim(jobs: Jobs, key: string, now = Date.now()) {
   return transition(jobs, key, async (current) => {
     if (!current || current.state === 'idle' || current.due > now || (current.lease?.until ?? 0) > now)
       return null
-    return { ...current, attempt: current.attempt + 1, lease: { token: randomUUID(), until: now + 300000 } }
+    return { ...current, attempt: current.attempt + 1, lease: { token: randomUUID(), until: now + leaseMs } }
   })
 }
 
@@ -80,6 +83,13 @@ export function owns(job: Job, current: Job | null, now = Date.now()) {
     current.lease.token === job.lease?.token &&
     current.lease.until > now
   )
+}
+
+export function checkpoint(jobs: Jobs, job: Job, progress: Progress) {
+  return transition(jobs, job.key, async (row) => {
+    if (!row?.lease || !owns(job, row)) return null
+    return { ...row, lease: { token: row.lease.token, until: Date.now() + leaseMs, progress } }
+  })
 }
 
 export function release(jobs: Jobs, job: Job) {

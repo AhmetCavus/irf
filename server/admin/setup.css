@@ -437,3 +437,237 @@ dd {
     font-size: 23px;
   }
 }
+
+.review-card {
+  --accent: #6cf1cd;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-top: 12px;
+}
+.review-card.caution {
+  --accent: #ffce82;
+}
+.review-top {
+  background:
+    radial-gradient(
+      circle at 93% -90%,
+      #ffffff12 35%,
+      transparent 35.2% 45%,
+      #ffffff0a 45.2% 60%,
+      transparent 60.2%
+    ),
+    linear-gradient(110deg, #162e46, #094d4b);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  padding: 22px 26px;
+  gap: 22px;
+}
+.dial {
+  position: relative;
+  color: var(--accent);
+  flex: none;
+  width: 104px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.dial span {
+  font-size: 12px;
+  color: #c1dedf;
+  letter-spacing: 0;
+  display: block;
+  line-height: 1;
+  text-align: center;
+}
+.dial:not(.muted-dial) svg {
+  position: absolute;
+  width: 100%;
+  fill: none;
+  stroke-width: 7;
+}
+.muted-dial {
+  border-radius: 50%;
+  border: 1px dashed #88bdca;
+  color: #c5efee;
+  background: #10263640;
+}
+.review-text {
+  flex: 1;
+  min-width: 0;
+}
+.review-repo,
+.review-meta,
+.review-meta strong,
+.medal,
+.review-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.review-repo,
+.review-repo a {
+  color: #b6e4df;
+  font-size: 14px;
+}
+.review-repo svg {
+  flex: none;
+}
+.review-text h3 {
+  font-size: clamp(18px, 2vw, 23px);
+  letter-spacing: -0.024em;
+  line-height: 1.25;
+  margin: 7px 0 11px;
+}
+.review-meta {
+  flex-wrap: wrap;
+  gap: 5px 13px;
+  font-size: 13px;
+  color: #c6dede;
+}
+.review-meta strong {
+  color: var(--accent);
+}
+.medal {
+  flex-direction: column;
+  text-align: center;
+  color: #ffe398;
+  background: #09233475;
+  border: 1px solid #ffdc8040;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 12px;
+  max-width: 142px;
+}
+.review-footer,
+.breakdown {
+  padding: 15px 24px;
+  font-size: 14px;
+}
+.review-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.review-footer small svg {
+  vertical-align: -2px;
+}
+.review-footer .row a:last-child {
+  background: #e6f5f1;
+  padding: 9px 13px;
+  border-radius: 8px;
+}
+.breakdown {
+  border-bottom: 1px solid var(--line);
+}
+.breakdown summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.breakdown[open] summary svg {
+  transform: rotate(180deg);
+}
+.criteria {
+  margin: 18px 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 26px;
+}
+.track {
+  margin: 7px 0;
+  height: 7px;
+  background: #ebf1f3;
+  border-radius: 8px;
+}
+.track div {
+  height: 100%;
+  background: #108271;
+  border-radius: inherit;
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arc {
+    animation: fill-score 950ms ease-out;
+  }
+  .medal {
+    animation: earn 700ms 300ms both;
+  }
+  .track div {
+    animation: fill-bar 500ms ease-out;
+  }
+  @keyframes fill-score {
+    from {
+      stroke-dasharray: 0 100;
+    }
+  }
+  @keyframes fill-bar {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes earn {
+    from {
+      opacity: 0;
+      transform: scale(0.8) rotate(-8deg);
+    }
+    65% {
+      opacity: 1;
+      transform: scale(1.06) rotate(3deg);
+    }
+  }
+}
+@media (max-width: 960px) {
+  .review-top {
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 18px;
+  }
+  .review-text {
+    flex-basis: 210px;
+  }
+  .medal {
+    flex-direction: row;
+    max-width: none;
+    padding: 5px 12px;
+  }
+  .medal svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-width: 550px) {
+  .criteria {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-text {
+    flex-basis: calc(100% - 81px);
+  }
+  .review-top {
+    gap: 12px;
+    padding: 16px;
+  }
+  .dial {
+    width: 69px;
+    font-size: 23px;
+  }
+  .dial span {
+    font-size: 10px;
+  }
+  .review-meta {
+    font-size: 12px;
+  }
+  .review-footer,
+  .breakdown {
+    padding: 14px;
+  }
+  .review-footer .row {
+    gap: 10px;
+  }
+}

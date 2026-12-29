@@ -48,7 +48,7 @@ If Activity shows HTTP 403 while posting a GitHub comment, check **Permissions a
 
 Set protected paths and expected scope as one prefix per line. Retention is 1–365 days, initially 30. Clear **Inherit** to override a setting, including an empty path list or disabled inference. Selecting **Inherit** again removes the override. Retained history expires on its original schedule.
 
-The workspace checks local status every 30 seconds while visible. Use **Refresh access** for a fresh GitHub check. Signed installation changes also trigger discovery. A failed refresh leaves the previous complete list and timestamp visible. Retry after resolving the warning. New repositories start disabled. Removal, transfer, rename or archival stops the affected repository. Restore access, refresh and explicitly enable again. A suspended installation pauses the entire account.
+While visible, Dashboard and Reviews → Pending check progress every five seconds. Other views refresh every 30 seconds. Use **Refresh access** for a fresh GitHub check. Signed installation changes also trigger discovery. A failed refresh leaves the previous complete list and timestamp visible. Retry after resolving the warning. New repositories start disabled. Removal, transfer, rename or archival stops the affected repository. Restore access, refresh and explicitly enable again. A suspended installation pauses the entire account.
 
 ## Connect an agent
 
@@ -58,11 +58,65 @@ The workspace checks local status every 30 seconds while visible. Use **Refresh 
 
 The connection name is the only setting the administrator needs in IRF. Keys and endpoint addresses stay on the server. Existing direct-model policies remain usable until you switch. Without Yoster, leave inference disabled or supply the same `APP_AGENTS` configuration privately.
 
+## Follow a multi-pass review
+
+Use **Dashboard** or **Reviews → Pending** to see the current step, such as **Tests · Pass 3 of 5**. The bar counts finished passes. One initial request handles changes that fit together. If patches would be left out, IRF reviews related changes in sequence, then compares the observations across implementation, user experience, tests and supporting changes. Only the combined report goes to GitHub. No new command or agent configuration is needed.
+
+A review can take several minutes. Each request uses the configured local limits. IRF splits large patches and allows up to 32 analysis passes, one comparison and up to three assessments for the recap and ratings. IRF retries a failed request once. If a batch still fails, IRF splits it into smaller groups within the same pass budget. The pass count can grow during recovery. IRF rechecks authorization between requests and keeps intermediate observations in memory. A file counts toward coverage when all its parts were included in passes with validated results. This measures coverage, not correctness. Screenshots without text patches, missing context, failed requests and work beyond the limits can leave a review incomplete.
+
 ## Read a review
 
-The GitHub comment opens with a short description when IRF has a valid source reference. It highlights high-impact risks and failed trusted checks. Style suggestions and minor findings stay out. IRF never requests changes or decides whether you can merge.
+Read the recap first. **Start here** takes you to the changed implementation line that the reviewer thinks best explains the PR. The next sentence explains its role. The link opens the exact reviewed revision, or the merge base for a deletion. IRF checks the location against submitted lines and can show it even when the reviewer found no defect. The selection is a judgment call. Check the surrounding code, especially when behavior spans several files.
 
-The bar counts changed files included in the review request. Even a full bar can appear alongside **Incomplete analysis** if IRF could not validate the response. Open **Review details** for skipped files, source links and CI evidence. A criterion without a linked check has no CI result. Use **Full diff** to inspect all changes.
+A separate check can help you reproduce a consequential risk or verify a key assumption. If the combined assessment fails, IRF can still show a supported recap and a reduced score.
+
+The whole comment fits within 2,000 characters, including **Review details**. Open those details for scope, material warnings and coverage limits. IRF keeps the complete inventory and CI evaluation internally. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
+
+Comment `/irf review` on a ready PR. IRF reads the PR description first. If it contains no declaration fields, IRF looks for tasks that changed from unchecked to checked in a single active OpenSpec change. It verifies the transition against the diff and both revisions. Earlier completions are excluded. The report names the detected checklist and tasks and treats the review as partial. Checking a task supplies scope only and proves nothing about the implementation.
+
+For a final review, an ambiguous checklist, newly written tasks, changed task wording or a different scope, supply all four lines in the PR description. A partial declaration requires correction. The task IDs must occur in the linked change's tasks file. For example,
+
+```text
+Proposal: openspec/changes/safe-payment-retries/proposal.md
+Tasks: 1.1, 1.2
+Delivery: partial
+Evidence: retry-success, response-loss
+```
+
+Ask for a fresh review with `/irf review` after updating the PR. When neither source identifies the scope, IRF can review behavior only. Reviewers can question a risky choice in the proposal. Their interpretation can be wrong, so check the linked implementation.
+
+### How scoring works
+
+Read **Why this score?** beside each rating. The first sentence describes the result IRF found. For business logic it states a condition and the resulting behavior. **Bold text** identifies a specific shortfall for mixed, weak or broken ratings. A capped business rating points to a separate high-impact risk. The reviewer can misinterpret a change, so check the cited implementation. The reason for the code link explains what that line does.
+
+IRF retries an unsupported explanation once. If it still cannot support the rating, that area stays unrated and the partial score calculation shows the missing weight. Other supported ratings remain visible. Review details hold the target reference and coverage limits.
+
+![Synthetic payment review showing the reasons for three mixed ratings](artwork/review-reasons.png)
+
+[Mobile report preview](artwork/review-reasons-mobile.png)
+
+| Category | Weight | Question |
+| --- | ---: | --- |
+| Proposal match | 40% | Does the implementation deliver the objective and selected tasks? |
+| Business logic | 35% | Do the rules hold on the main path, at boundaries and when things go wrong? |
+| Architecture match | 25% | Does the change respect existing responsibilities and dependency direction? |
+
+The local reviewer assigns each rating. IRF converts broken, weak, mixed, sound and strong to 0, 25, 50, 75 and 100. A supported high-impact risk caps business logic at 50. CI results appear separately. Formatting, missing tests and unchecked boxes carry no automatic penalty.
+
+For architecture, IRF reads bounded excerpts from the pinned target branch. It selects up to twelve relevant guidance files (including AGENTS.md, architecture documentation and decision records) and up to two prior implementations. **Review details** links to the selected source. An unsupported architecture rating appears as **Unrated**.
+
+A **Scoped** score can cover a partial delivery, missing screenshot patches or reduced specification context. A **Partial** score means the review could not finish one or more checks. IRF evaluates available implementation patches independently of rejected observations. Successful retries restore full credit.
+
+- A failed rating stays **Unrated** and earns no points. Missing architecture guidance is neutral. IRF rounds the points earned across applicable categories to the nearest integer.
+- IRF multiplies those points by completed text coverage. For example, 75 points with 8 of 10 text patches reviewed gives **60/100**. Missing text patches count against coverage. Unavailable images and missing CI checks do not.
+- If the comparison across files failed, required context was missing or the implementation assessment only fit excerpts, IRF also applies a single 10% reduction and rounds the final result. An isolated failed batch incurs only the coverage reduction if synthesis otherwise succeeded.
+- IRF shows the calculation in GitHub and the private score breakdown. Partial scores are excluded from badges and revision comparisons. Without a verified scope or any supported rating, IRF cannot assign a score. A stale revision or lost authorization still cancels publication.
+
+**Dashboard** shows the latest retained review. In **Reviews**, expand a card to inspect the breakdown. A delta requires a different scored revision of the same PR with a matching rubric, scope, target, policy, specification and comparable evidence. Older scored reviews keep their original categories. A higher score can earn a badge. Check the fix yourself before approving. IRF keeps no developer ranking.
+
+![Synthetic desktop review showing a score increasing from 74 to 95](artwork/review-card.png)
+
+[Mobile example](artwork/review-card-mobile.png)
 
 ## Pause, upgrade and recover
 

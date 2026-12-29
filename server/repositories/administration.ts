@@ -1,3 +1,6 @@
+import { progress } from '../../core/passes.ts'
+import type { Job } from '../services/jobs.ts'
+import type { History } from '../services/history.ts'
 import { analysisIssue } from '../../core/analysis.ts'
 import { randomUUID } from 'node:crypto'
 import events from '../models/activity.model.ts'
@@ -32,6 +35,31 @@ export async function view(setup: Onboarding, body: unknown) {
     expires,
   }
   const name = (id?: number) => (id ? names.get(id) : undefined)
+  const pendingItem = ({ key, job }: { key: string; job: Job }) => ({
+    name: name(Number(key.split(':')[1])),
+    pr: job.pr,
+    head: job.head,
+    at: job.requestedAt,
+    state: job.state,
+    attempt: job.attempt,
+    progress:
+      job.lease && job.lease.until > Date.now() ? progress.safeParse(job.lease.progress).data : undefined,
+  })
+  const report = (f: History) => ({
+    name: name(f.repository),
+    pr: f.pr,
+    head: f.head,
+    at: f.created,
+    comment: f.commentId,
+    score: f.score,
+    serious: f.groups?.some((group) => group.severity === 'high'),
+    total: f.total,
+    examined: f.examined,
+    gaps: f.gaps,
+    issue: analysisIssue.safeParse(f.issue).data,
+    truncated: f.truncated,
+    state: f.gaps || f.examined < f.total || f.truncated ? 'incomplete' : 'published',
+  })
   if (page === 'Repositories') {
     const matching = entries.filter((entry) => {
       const available = entry.access === 'available' && !setup.blocked(entry.id)
@@ -66,14 +94,7 @@ export async function view(setup: Onboarding, body: unknown) {
       return {
         status,
         more: rows.length > size,
-        items: rows.slice(0, size).map(({ key, job }) => ({
-          name: name(Number(key.split(':')[1])),
-          pr: job.pr,
-          head: job.head,
-          at: job.requestedAt,
-          state: job.state,
-          attempt: job.attempt,
-        })),
+        items: rows.slice(0, size).map(pendingItem),
       }
     }
     const rows = await history.model
@@ -85,19 +106,7 @@ export async function view(setup: Onboarding, body: unknown) {
     return {
       status,
       more: rows.length > size,
-      items: rows.slice(0, size).map(({ facts: f }) => ({
-        name: name(f.repository),
-        pr: f.pr,
-        head: f.head,
-        at: f.created,
-        comment: f.commentId,
-        total: f.total,
-        examined: f.examined,
-        gaps: f.gaps,
-        issue: analysisIssue.safeParse(f.issue).data,
-        truncated: f.truncated,
-        state: f.gaps || f.examined < f.total || f.truncated ? 'incomplete' : 'published',
-      })),
+      items: rows.slice(0, size).map(({ facts }) => report(facts)),
     }
   }
   const last = await events.model
@@ -115,7 +124,15 @@ export async function view(setup: Onboarding, body: unknown) {
     .lean()
   const items = rows.slice(0, limit).map((row) => ({ ...activity.parse(row), name: name(row.repository) }))
   if (!dashboard) return { status, items, more: rows.length > limit }
-  const [waiting, reports, failures] = await Promise.all([
+  const [active, latest, waiting, reports, failures] = await Promise.all([
+    reviews.model
+      .findOne({
+        ...pending,
+        'job.lease.until': { $gt: Date.now() },
+        'job.lease.progress': { $exists: true },
+      })
+      .lean(),
+    history.model.findOne(facts).sort({ 'facts.created': -1, key: 1 }).lean(),
     reviews.model.countDocuments(pending),
     history.model.countDocuments(facts),
     events.model.countDocuments({
@@ -124,5 +141,14 @@ export async function view(setup: Onboarding, body: unknown) {
       outcome: { $in: ['failed', 'rejected', 'retry', 'access removed'] },
     }),
   ])
-  return { status, items, last: last?.at, waiting, reports, failures }
+  return {
+    status,
+    items,
+    last: last?.at,
+    waiting,
+    reports,
+    failures,
+    active: active ? pendingItem(active) : undefined,
+    latestReview: latest && report(latest.facts),
+  }
 }

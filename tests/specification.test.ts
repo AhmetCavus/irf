@@ -1,8 +1,8 @@
+import { inventory } from '../core/inventory.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolve, declaration, repair } from '../core/specification.ts'
+import { resolve, declaration, repair, checklist, evolution } from '../core/specification.ts'
 import { body, documents, policy, root, spec } from './payment.ts'
-import { evolution } from '../core/specification.ts'
 
 test('V-11 partial scope, standing constraints and provisional introduction', () => {
   const base = new Map([
@@ -47,4 +47,43 @@ test('V-04 V-05 previous guarantee survives removal or revision, with separate r
     ['modified', 'removed', 'added'],
   )
   assert.equal(changed.documented, true)
+})
+
+test('a declaration wins and malformed fields cannot silently fall back to the checklist', () => {
+  const changes = inventory([taskChange], 1, policy)
+  assert.equal(checklist(body, changes), undefined)
+  assert.equal(checklist('Proposal: incomplete', changes), undefined)
+  assert.equal(checklist('Evidence: test', changes), undefined)
+  assert.equal(
+    resolve(body, documents, documents, policy, checklist('', changes)).scope?.source,
+    'description',
+  )
+})
+
+const taskChange = {
+  path: root + 'tasks.md',
+  status: 'modified',
+  changes: 2,
+  patch: '@@ -1 +1 @@\n-- [ ] 1.1 Retry\n+- [x] 1.1 Retry',
+}
+
+test('incomplete diffs, changed wording, archived, renamed or ambiguous checklists require explicit scope', () => {
+  const completed = new Map(documents).set(root + 'tasks.md', '- [x] 1.1 Retry')
+  for (const rows of [
+    [{ ...taskChange, changes: 3 }],
+    [{ ...taskChange, patch: taskChange.patch.replace('1.1 Retry', '1.1 Edit') }],
+    [{ ...taskChange, path: root.replace('changes/', 'changes/archive/true/') + 'tasks.md' }],
+    [{ ...taskChange, previous: 'other/tasks.md' }],
+    [taskChange, { ...taskChange, path: 'openspec/changes/other/tasks.md' }],
+  ]) {
+    const hint = checklist('', inventory(rows, rows.length, policy))
+    const result = resolve('', documents, completed, policy, hint)
+    assert.equal(result.scope, null)
+    assert.ok(result.gaps.includes(repair))
+  }
+  const hint = checklist('', inventory([taskChange], 1, policy))
+  assert.equal(resolve('', documents, documents, policy, hint).scope, null)
+  assert.equal(resolve('', completed, completed, policy, hint).scope, null)
+  completed.delete(root + 'proposal.md')
+  assert.equal(resolve('', documents, completed, policy, hint).scope, null)
 })

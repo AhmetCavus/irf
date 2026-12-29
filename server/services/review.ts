@@ -1,16 +1,28 @@
 import type { ReviewStage } from './activity.ts'
-import { history, type History } from './history.ts'
-import { analyze, type Generate } from '../../core/analysis.ts'
+import { history, scoreBasis, type History } from './history.ts'
+import { referencePaths, reviewPull } from '../../core/scorecard.ts'
+import type { Generate } from '../../core/analysis.ts'
 import { evidence } from '../../core/evidence.ts'
 import { inventory } from '../../core/inventory.ts'
 import { digest, type Policy } from '../../core/policy.ts'
 import { compose, refresh, type Review } from '../../core/report.ts'
-import { declaration, resolve } from '../../core/specification.ts'
+import { checklist, declaration, resolve } from '../../core/specification.ts'
 import type { githubRepository } from '../repositories/github.ts'
-import { claim, identity, owns, release, transition, type Job, type Jobs, type Pull } from './jobs.ts'
+import {
+  checkpoint,
+  claim,
+  identity,
+  owns,
+  release,
+  transition,
+  type Job,
+  type Jobs,
+  type Pull,
+} from './jobs.ts'
 
 type Github = ReturnType<typeof githubRepository>
 export type Services = {
+  previous?: (pr: number, head: string, basis: string) => Promise<number | undefined>
   record: (facts: History) => Promise<void>
   jobs: Jobs
   github: Github
@@ -29,24 +41,53 @@ async function observeRuns(github: Github, head: string, blobs: Map<string, stri
 
 async function collect(services: Services, job: Job, pull: Pull, policy: Policy) {
   const { github } = services
-  const root = declaration(pull.body)?.root
   const [diff, left, right] = await Promise.all([
     github.files(job.pr, pull),
     github.tree(pull.target),
     github.tree(pull.head),
   ])
-  const [baseline, candidate, ci] = await Promise.all([
+  const changes = inventory(diff.files, pull.total, policy)
+  const hint =
+    diff.gaps.length || left.gaps.length || right.gaps.length ? undefined : checklist(pull.body, changes)
+  const root = declaration(pull.body)?.root ?? hint?.root
+  const paths = policy.local ? referencePaths(left.blobs, changes) : new Set<string>()
+  const [baseline, candidate, ci, references] = await Promise.all([
     github.documents(left.blobs, root),
     github.documents(right.blobs, root),
     observeRuns(github, pull.head, right.blobs),
+    paths.size
+      ? github.documents(left.blobs, undefined, paths).catch(() => ({ files: new Map<string, string>() }))
+      : undefined,
   ])
-  const intent = resolve(pull.body, baseline.files, candidate.files, policy)
-  const changes = inventory(diff.files, pull.total, policy)
+  const intent = resolve(
+    pull.body,
+    baseline.files,
+    candidate.files,
+    policy,
+    baseline.gaps.length || candidate.gaps.length ? undefined : hint,
+  )
   const facts = evidence(intent.criteria, policy, pull.head, ci.runs)
   const current = await github.pull(job.pr)
   if (identity(current, services.policy()) !== job.revision || !owns(job, await services.jobs.get(job.key)))
     return null
-  const analysis = await analyze(policy.local, intent, changes, services.generate)
+  let first = true
+  const analysis = await reviewPull(
+    policy.local,
+    intent,
+    changes,
+    services.generate,
+    async (progress) => {
+      if (!first) {
+        if (!owns(job, await services.jobs.get(job.key)) || !job.requestComment) return false
+        if (!(await github.authorized(job.pr, job.requestComment))) return false
+        if (identity(await github.pull(job.pr), services.policy()) !== job.revision) return false
+      }
+      first = false
+      return Boolean(await checkpoint(services.jobs, job, progress))
+    },
+    references?.files ?? new Map(),
+  )
+  if (!analysis) return null
   const review: Review = {
     repository: policy.repository,
     pr: job.pr,
@@ -90,7 +131,11 @@ async function processJob(services: Services, job: Job, stage: (value: ReviewSta
     unchanged && job.state === 'queued' && (await authorized())
       ? await collect(services, job, live, config)
       : null
-  const report = collected && compose(collected.review)
+  const previous =
+    collected && collected.review.analysis.card
+      ? await services.previous?.(job.pr, live.head, scoreBasis(collected.review, config))
+      : undefined
+  const report = collected && compose(collected.review, previous)
   stage('Finding existing report')
   const id = await github.reportId(job.pr, job.commentId)
   const fresh = async () =>

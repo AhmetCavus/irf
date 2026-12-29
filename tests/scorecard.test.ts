@@ -1,0 +1,622 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { referencePaths, reviewPull } from '../core/scorecard.ts'
+import { inventory } from '../core/inventory.ts'
+import { compose, type Review } from '../core/report.ts'
+import { resolve } from '../core/specification.ts'
+import { body, documents, policy } from './payment.ts'
+import { history, scoreBasis } from '../server/services/history.ts'
+
+const target = new Map([
+  ['docs/architecture.md', 'Payments use a single writer.'],
+  ['src/pay.ts', 'processPayment()'],
+])
+const inv = inventory(
+  [
+    {
+      path: 'src/pay.ts',
+      status: 'modified',
+      changes: 3,
+      patch: '@@ -1 +1,2 @@\n-import old\n+import replacement\n+persistIdempotencyKey()',
+    },
+    { path: 'tests/pay.test.ts', status: 'added', changes: 1, patch: '@@ -0,0 +7 @@\n+assertPayment()' },
+    { path: 'docs/readme.md', status: 'added', changes: 1, patch: '@@ -0,0 +9 @@\n+Documentation' },
+  ],
+  3,
+  policy,
+)
+const proposal = {
+  reference: '1.2',
+  rating: 'strong',
+  shortfall: '',
+  reason: 'The change fulfills the promised retry behavior.',
+}
+const primary = {
+  rating: 'sound',
+  shortfall: '',
+  recap: 'Customers can retry interrupted payments safely.',
+  anchor: '0:head:2',
+  why: 'Saving the original payment key prevents duplicate charges.',
+  reason: 'After a timeout, retries send the same payment key.',
+}
+const design = {
+  rating: 'mixed',
+  reason: 'Payments use one writer.',
+  shortfall: 'Retries bypass its queue.',
+  reference: '1',
+}
+const local = { host: 'agent' as const, model: 'test', contextBytes: 32000, timeoutMs: 1000 }
+const intent = resolve(body, documents, documents, policy)
+
+async function sample(
+  change: object = {},
+  refs = target,
+  architecture: object = design,
+  match: object = proposal,
+) {
+  const requests: string[] = []
+  const stages: string[] = []
+  const result = await reviewPull(
+    local,
+    intent,
+    inv,
+    async (_, input) => {
+      requests.push(JSON.stringify(input))
+      const { stage } = JSON.parse(input.prompt)
+      if (stage === 'Business logic') return { ...primary, ...change }
+      if (stage === 'Proposal match') return match
+      if (stage === 'Architecture match') return architecture
+      return { overview: { text: 'Retries now retain the payment key.', anchor: '1:head:7' }, groups: [] }
+    },
+    async (progress) => {
+      stages.push(progress.stage)
+      return true
+    },
+    refs,
+  )
+  assert.ok(result)
+  const review: Review = {
+    repository: policy.repository,
+    pr: 42,
+    head: 'a'.repeat(40),
+    base: 'b'.repeat(40),
+    target: 'c'.repeat(40),
+    inventory: inv,
+    intent,
+    evidence: [],
+    analysis: result,
+    gaps: [],
+  }
+  return { review, requests, stages, report: compose(review) }
+}
+
+test('a clean review identifies the decisive implementation separately from the test, with a scoped score', async () => {
+  const { review, requests, stages, report } = await sample()
+  assert.deepEqual(stages, ['Reviewing changes', 'Business logic', 'Proposal match', 'Architecture match'])
+  assert.ok(requests.every((input) => Buffer.byteLength(input) <= local.contextBytes))
+  assert.deepEqual(JSON.parse(requests[1]).jsonSchema.properties.anchor.enum, ['0:head:2'])
+  assert.match(requests[3], /single writer/)
+  const visible = report.body.split('<details>')[0]
+  assert.match(visible, /Customers can retry interrupted payments safely/)
+  assert.match(visible, /Start here.*pay.ts:2.*blob\/a{40}\/src\/pay.ts#L2/)
+  assert.match(visible, /original payment key prevents duplicate charges/)
+  assert.match(visible, /Why this score\?/)
+  assert.match(visible, /Proposal match.*40%.*Task 1.2.*promised retry behavior/)
+  assert.match(visible, /Business logic.*35%.*After a timeout, retries send the same payment key/)
+  assert.match(visible, /Architecture match.*25%.*Retries bypass its queue/)
+  assert.equal(report.score?.total, 79)
+  assert.match(visible, /100.*Strong.*Proposal match/)
+  assert.match(visible, /75.*Sound.*Business logic/)
+  assert.match(visible, /50.*Mixed.*Architecture match/)
+  assert.ok(report.body.length <= 2000)
+  assert.doesNotMatch(visible, /pay.test.ts|persistIdempotencyKey/)
+  const stored = history(
+    {
+      key: '42',
+      generation: 1,
+      pr: 42,
+      revision: 'a',
+      attempt: 1,
+      state: 'queued',
+      due: 0,
+      deliveries: [],
+      requestedAt: 1,
+    },
+    review,
+    report,
+    policy,
+    1,
+    1,
+  )
+  assert.equal(stored.score?.version, 2)
+  assert.doesNotMatch(
+    JSON.stringify(stored),
+    /Customers can|Saving the|same payment key|Retries bypass|single writer|pay.ts|persistIdempotencyKey/,
+  )
+})
+
+test('tests, imports, missing lines, metadata and copied identifiers cannot become a starting point', async () => {
+  for (const bad of [
+    { anchor: '0:head:1' },
+    { anchor: '1:head:7' },
+    { anchor: '0:head:99' },
+    { anchor: '2:head:9' },
+    { anchor: '0:base:2' },
+    { why: 'Use persistIdempotencyKey for every retry.' },
+  ]) {
+    const { report } = await sample(bad)
+    assert.doesNotMatch(report.body, /Start here|persistIdempotencyKey/)
+    assert.equal(report.score?.values.reliability, null)
+    assert.equal(report.score?.adjustment?.missingWeight, 35)
+    assert.equal(report.score?.total, 53)
+    assert.match(report.body, /Full diff/)
+  }
+})
+
+test('unavailable target evidence stays unrated and never shares deltas with a different rubric', async () => {
+  const { review, report } = await sample({}, new Map())
+  assert.equal(report.score?.values.engineering, null)
+  assert.equal(report.score?.total, 88)
+  assert.match(report.body, /Unrated.*Architecture match.*No applicable target evidence/)
+  const rated = await sample()
+  assert.notEqual(scoreBasis(review, policy), scoreBasis(rated.review, policy))
+  assert.notEqual(
+    scoreBasis(review, policy),
+    scoreBasis({ ...review, analysis: { ...review.analysis, card: undefined } }, policy),
+  )
+  assert.equal(
+    (await sample({}, target, { ...design, reference: '99' })).report.score?.values.engineering,
+    null,
+  )
+  review.analysis.examined = [0]
+  assert.equal(compose(review).score?.total, 29)
+})
+
+test('architectural sources are selected from the pinned tree and stay relevant to changed code', () => {
+  const paths = referencePaths(
+    new Map(
+      [
+        'src/pay.ts',
+        'src/AGENTS.md',
+        'AGENTS.md',
+        'other/AGENTS.md',
+        'docs/architecture.md',
+        'docs/architecture/adr/a.md',
+        'secrets.txt',
+      ].map((p) => [p, 'hash']),
+    ),
+    inv,
+  )
+  assert.deepEqual([...paths].sort(), [
+    'AGENTS.md',
+    'docs/architecture.md',
+    'docs/architecture/adr/a.md',
+    'src/AGENTS.md',
+    'src/pay.ts',
+  ])
+})
+
+test('architecture evidence links to the target, rejects copied text and keeps unavailable guidance unrated', async () => {
+  const { report } = await sample()
+  assert.match(report.body, /blob\/c{40}\/docs\/architecture.md/)
+  for (const reason of ['Payments use a single writer.', 'The processPayment method saves changes.']) {
+    const { report } = await sample({}, target, { ...design, reason })
+    assert.equal(report.score?.values.engineering, null)
+    assert.doesNotMatch(report.body, /Payments use a single writer|processPayment/)
+  }
+})
+
+test('removed logic links to the prior path on the merge base and a changed revision cancels further assessment', async () => {
+  const removed = inventory(
+    [
+      {
+        path: 'src/renamed.ts',
+        previous: 'src/pay.ts',
+        status: 'renamed',
+        changes: 1,
+        patch: '@@ -12 +12,0 @@\n-allowDuplicatePayment()',
+      },
+    ],
+    1,
+    policy,
+  )
+  assert.ok(referencePaths(target, removed).has('src/pay.ts'))
+  const generate = async (_: unknown, input: { prompt: string }) => {
+    const anchor = '0:base:12'
+    if (JSON.parse(input.prompt).stage === 'Business logic') return { ...primary, anchor }
+    return { overview: { text: 'Retries now retain the payment key.', anchor }, groups: [] }
+  }
+  const analysis = await reviewPull(local, intent, removed, generate, async () => true, new Map())
+  assert.ok(analysis?.card)
+  const { review } = await sample()
+  const report = compose({ ...review, inventory: removed, analysis })
+  assert.match(report.body, /Start here.*blob\/b{40}\/src\/pay.ts#L12/)
+  assert.equal(
+    await reviewPull(
+      local,
+      intent,
+      removed,
+      generate,
+      async ({ stage }) => stage !== 'Business logic',
+      new Map(),
+    ),
+    null,
+  )
+})
+
+test('images are neutral, missing text reduces coverage and failed synthesis reduces the score', async () => {
+  const { review } = await sample()
+  const withFile = (path: string) =>
+    inventory([...inv.files, { path, status: 'added', changes: 0 }], 4, policy)
+  const result = compose({ ...review, inventory: withFile('sample.png') })
+  assert.equal(result.score?.limited, true)
+  assert.match(result.body, /3 of 3 available text patches across 4 files/)
+  assert.equal(compose({ ...review, inventory: withFile('sample.ts') }).score?.total, 59)
+  review.analysis.issue = 'Cross-file assessment unavailable'
+  assert.equal(compose(review).score?.total, 71)
+  assert.match(compose(review).body, /79 × 90% for incomplete comparison = 71/)
+})
+
+test('the recap favors a selection handler over markup, independent of the combined assessment', async () => {
+  const ui = inventory(
+    [
+      {
+        path: 'src/selection.tsx',
+        status: 'added',
+        changes: 3,
+        patch: '@@ -0,0 +12,3 @@\n+<button\n+aria-controls="details"\n+onClick={() => pickItem(item)} />',
+      },
+    ],
+    1,
+    policy,
+  )
+  const analysis = await reviewPull(
+    local,
+    intent,
+    ui,
+    async (_, input) => {
+      if (JSON.parse(input.prompt).stage === 'Business logic') {
+        assert.deepEqual(JSON.parse(JSON.stringify(input.jsonSchema)).properties.anchor.enum, ['0:head:14'])
+        return {
+          ...primary,
+          anchor: '0:head:14',
+          recap: 'Users can now select an item.',
+          why: 'The button opens the selected item.',
+        }
+      }
+      return { overview: { text: 'The selection opens the item.', anchor: '0:head:13' }, groups: [] }
+    },
+    async () => true,
+    new Map(),
+  )
+  assert.ok(analysis?.card)
+  const { review } = await sample()
+  analysis.issue = 'Cross-file assessment unavailable'
+  const result = compose({ ...review, analysis, inventory: ui })
+  assert.match(result.body, /Start here.*selection.tsx:14/)
+  assert.match(result.body, /could not verify the combined result/)
+  assert.equal(result.score?.total, 32)
+  assert.doesNotMatch(result.body, /Score withheld/)
+})
+
+test('missing proposal support reduces the total but preserves independent ratings and critical evidence', async () => {
+  const { review } = await sample()
+  const { analysis } = review
+  assert.ok(analysis.card)
+  analysis.card.proposal = undefined
+  const report = compose(review)
+  assert.equal(report.score?.total, 39)
+  assert.match(report.body, /39\/100 · Partial/)
+  assert.match(report.body, /Unrated.*Proposal match[\s\S]*75.*Business logic[\s\S]*50.*Architecture match/)
+  analysis.groups = [
+    {
+      severity: 'high',
+      observation: 'A second payment starts.',
+      impact: 'A retry can charge the customer twice.',
+      inspect: 'Retry the same order after a timeout.',
+      anchors: [{ file: 1, side: 'head', line: 7 }],
+    },
+  ]
+  const risk = compose(review)
+  assert.match(risk.body, /Unrated.*Proposal match[\s\S]*50.*Capped.*Business logic.*risk caps/)
+  assert.match(risk.body, /Start here.*pay.ts:2/)
+  assert.match(risk.body, /retry can charge the customer twice/i)
+  assert.match(risk.body, /pay.test.ts:7/)
+})
+
+test('process descriptions and unsupported tasks cannot justify a proposal grade', async () => {
+  for (const match of [
+    { ...proposal, reference: '1.3' },
+    { ...proposal, reason: 'The user provided a patch set for review.' },
+  ]) {
+    const { report } = await sample({}, target, design, match)
+    assert.equal(report.score?.values.delivery, null)
+    assert.equal(report.score?.total, 39)
+    assert.doesNotMatch(report.body, /patch set|Task 1.3/)
+    assert.match(report.body, /Unrated.*Proposal match.*No supported task/)
+  }
+})
+
+test('process-only suggestions stay out of the recap without suppressing a real risk', async () => {
+  const { review } = await sample()
+  const scenario = {
+    question: 'Can I safely retry?',
+    observation: 'Customers may pay twice.',
+    scenario: 'Lost receipt',
+    task: '1.2',
+    outcome: 'uncertain' as const,
+    anchor: { file: 0, side: 'head' as const, line: 2 },
+    check: 'Compare the assertions and the patch.',
+  }
+  review.analysis.scenario = scenario
+  assert.doesNotMatch(compose(review).body, /Compare the assertions|Worth checking/)
+  review.analysis.scenario = { ...scenario, check: 'Try in the product.' }
+  assert.doesNotMatch(compose(review).body, /Try in the product|Worth checking/)
+  review.analysis.scenario = { ...scenario, check: 'Retry the same payment after a timeout.' }
+  assert.match(compose(review).body, /Worth checking.*Retry the same payment/)
+  review.analysis.scenario = { ...scenario, outcome: 'harm' }
+  assert.match(compose(review).body, /Customers may pay twice/)
+})
+
+test('a transient outage recovers without penalty and a persistent outage in one dimension leaves the others intact', async () => {
+  for (const persistent of [false, true]) {
+    let calls = 0
+    const stages: string[] = []
+    const analysis = await reviewPull(
+      local,
+      intent,
+      inv,
+      async (_, input) => {
+        const { stage } = JSON.parse(input.prompt)
+        if (stage === 'Business logic') {
+          if (++calls === 1 || persistent) throw Error('private error')
+          return primary
+        }
+        if (stage === 'Proposal match') return proposal
+        if (stage === 'Architecture match') return design
+        return { overview: { text: 'Retries now retain the payment key.', anchor: '0:head:2' }, groups: [] }
+      },
+      async (step) => {
+        stages.push(step.stage)
+        return true
+      },
+      target,
+    )
+    assert.ok(analysis)
+    assert.deepEqual(stages, [
+      'Reviewing changes',
+      'Business logic',
+      'Business logic',
+      'Proposal match',
+      'Architecture match',
+    ])
+    const { review } = await sample()
+    const result = compose({ ...review, analysis, gaps: ['CI observations unavailable'] })
+    assert.equal(result.score?.total, persistent ? 53 : 79)
+    assert.equal(result.score?.adjustment?.missingWeight, persistent ? 35 : undefined)
+    assert.equal(result.score?.values.reliability, persistent ? null : 75)
+    assert.doesNotMatch(result.body, /private error/)
+  }
+})
+
+test('no validated ratings means no invented score and a failed review cannot present an all-clear', async () => {
+  const { review } = await sample()
+  const analysis = await reviewPull(
+    local,
+    intent,
+    inv,
+    async () => {
+      throw Error('offline')
+    },
+    async () => true,
+    target,
+  )
+  assert.ok(analysis)
+  const result = compose({ ...review, analysis })
+  assert.equal(result.score, undefined)
+  assert.match(result.body, /Incomplete analysis/)
+  assert.doesNotMatch(result.body, /no high-impact|offline|\/100/)
+})
+
+test('failed implementation fallback omits process-only feedback and cannot earn a comparable history record', async () => {
+  const { review } = await sample()
+  review.analysis.scenario = {
+    question: 'Does my review have a renderer implementation?',
+    observation: 'The test contains assertions.',
+    scenario: 'Lost receipt',
+    task: '1.2',
+    outcome: 'uncertain',
+    anchor: { file: 1, side: 'head', line: 7 },
+    check: 'Compare the spec change and the test assertions against the supplied evidence.',
+  }
+  review.analysis.examined = [1, 2]
+  review.analysis.issue = 'Incomplete review passes'
+  review.analysis.gaps = ['Implementation unavailable']
+  const result = compose(review, 9)
+  assert.equal(result.score?.total, 53)
+  assert.doesNotMatch(result.body, /Does my review|Compare the spec|Level up/)
+  const stored = history(
+    {
+      key: '42',
+      generation: 1,
+      pr: 42,
+      revision: 'a',
+      attempt: 1,
+      state: 'queued',
+      due: 0,
+      deliveries: [],
+      requestedAt: 1,
+    },
+    review,
+    result,
+    policy,
+    1,
+    1,
+  )
+  assert.equal(stored.scoreBasis, undefined)
+  assert.equal(stored.score?.adjustment?.reviewed, 2)
+  review.analysis.card = null
+  assert.doesNotMatch(compose(review).body, /Does my review|Compare the spec|no high-impact/)
+})
+
+test('an oversized implementation keeps only real changed lines in its limited scorecard', async () => {
+  const lines = Array.from({ length: 220 }, (_, i) => '+savePayment(' + i + ') // ' + 'x'.repeat(175))
+  const big = inventory(
+    [
+      {
+        status: 'added',
+        path: 'large.ts',
+        changes: lines.length,
+        patch: '@@ -0,0 +1,220 @@\n' + lines.join('\n'),
+      },
+    ],
+    1,
+    policy,
+  )
+  let checked = false
+  const analysis = await reviewPull(
+    local,
+    intent,
+    big,
+    async (_, input) => {
+      const { stage, patches, observations } = JSON.parse(input.prompt)
+      if (stage === 'Comparing results')
+        return { overview: { text: 'Retries retain the key.', anchor: observations[0].anchor }, groups: [] }
+      if (stage === 'Implementation')
+        return {
+          fact: 'Orders keep their payment keys.',
+          consequence: 'The bank can recognize duplicates.',
+          anchor: patches[0].cite[0],
+          outcome: 'observed',
+        }
+      if (stage === 'Business logic') {
+        checked = true
+        assert.ok(Buffer.byteLength(JSON.stringify(input)) <= local.contextBytes)
+        assert.match(patches[0].patch, /Selected changes only/)
+        for (const ref of patches[0].cite) assert.ok(patches[0].patch.includes(ref + ' +savePayment('))
+        return { ...primary, anchor: patches[0].cite[0] }
+      }
+      return proposal
+    },
+    async () => true,
+    new Map(),
+  )
+  assert.ok(checked && analysis?.card?.foundation)
+  assert.ok(analysis.card.limited)
+  const { review } = await sample()
+  const result = compose({ ...review, analysis, inventory: big })
+  assert.equal(result.score?.total, 79)
+  assert.match(result.body, /88 × 90% for incomplete comparison = 79/)
+})
+
+async function mixedReview() {
+  return sample(
+    {
+      rating: 'mixed',
+      recap: 'Customers can retry a payment after a timeout.',
+      why: 'The payment key connects each retry to its original order.',
+      reason: 'When the page stays open, retries reuse the payment key.',
+      shortfall: 'Reloading the page creates a new key.',
+    },
+    target,
+    design,
+    {
+      reference: '1.2',
+      rating: 'mixed',
+      reason: 'A timeout now offers a retry.',
+      shortfall: 'The promised status lookup is still missing.',
+    },
+  )
+}
+
+test('three mixed ratings explain 50 points without expanding the report or implying a coverage penalty', async () => {
+  const { report, review } = await mixedReview()
+  const visible = report.body.split('<details>')[0]
+  assert.equal(report.score?.total, 50)
+  assert.equal(report.score?.adjustment, undefined)
+  assert.match(visible, /50\/100 · Scoped/)
+  assert.equal(visible.match(/50\*\*<br>🟡 Mixed/g)?.length, 3)
+  assert.match(
+    visible,
+    /Proposal match.*40%.*Task 1.2.*\*\*The promised status lookup is still missing\.\*\*/,
+  )
+  assert.match(visible, /Business logic.*35%.*Reloading the page creates a new key/)
+  assert.match(visible, /Architecture match.*25%.*Retries bypass its queue/)
+  assert.match(visible, /Start here.*pay.ts:2/)
+  assert.doesNotMatch(visible, /Score calculation/)
+  review.analysis.examined = [0, 1]
+  const partial = compose(review)
+  assert.match(partial.body, /50 × 2\/3 text patches = 33/)
+  assert.match(partial.body, /Reloading the page creates a new key/)
+})
+
+test('an unsupported low rating gets one retry, preserves the code link and stays unrated', async () => {
+  for (const bad of [
+    { rating: 'mixed', shortfall: '' },
+    { rating: 'weak', shortfall: 'More testing is needed.' },
+    { rating: 'broken', shortfall: 'The change misses the.' },
+    { rating: 'mixed', shortfall: 'The persistIdempotencyKey helper is missing.' },
+    { rating: 'mixed', shortfall: primary.reason },
+    { rating: 'sound', shortfall: 'The key disappears on reload.' },
+    { rating: 'strong', reason: primary.why },
+    { rating: 'mixed', shortfall: 'There are no known issues.' },
+    { rating: 'sound', reason: 'The excerpt shows the original file.' },
+    { rating: 'sound', reason: 'The boundary case is a missing heading.' },
+  ]) {
+    const { stages, report } = await sample(bad)
+    assert.equal(stages.filter((s) => s === 'Business logic').length, 2)
+    assert.match(report.body, /Start here.*pay.ts:2/)
+    assert.equal(report.score?.values.reliability, null)
+    assert.match(report.body, /Unrated.*Business logic/)
+    assert.doesNotMatch(report.body, /persistIdempotencyKey|disappears on reload|More testing/)
+  }
+})
+
+test('unexplained marks are isolated per area and copied limitations never reach a report', async () => {
+  const { report, stages } = await sample(
+    {},
+    target,
+    { ...design, shortfall: 'Payments use a single writer.' },
+    { ...proposal, rating: 'mixed', shortfall: '' },
+  )
+  assert.equal(stages.filter((s) => s === 'Architecture match').length, 2)
+  assert.equal(stages.filter((s) => s === 'Proposal match').length, 2)
+  assert.equal(report.score?.values.delivery, null)
+  assert.equal(report.score?.values.engineering, null)
+  assert.equal(report.score?.values.reliability, 75)
+  assert.match(report.body, /Business logic.*After a timeout/)
+  assert.doesNotMatch(report.body, /single writer|promised retry behavior/)
+})
+
+test('long links cannot crowd the score reasons and first serious risk out of the report', async () => {
+  const { review } = await mixedReview()
+  const path = 'deep/'.repeat(40)
+  review.inventory = inventory(
+    inv.files.map((f) => ({ ...f, path: path + f.path })),
+    3,
+    policy,
+  )
+  review.analysis.groups = [
+    {
+      severity: 'high',
+      observation: 'The new key replaces the old key.',
+      impact: 'The customer may pay twice.',
+      inspect: 'Retry the order after reloading the page.',
+      anchors: [{ file: 1, side: 'head', line: 7 }],
+    },
+  ]
+  review.analysis.challenge = undefined
+  review.analysis.strength = {
+    text: 'The payment key survives a network timeout.',
+    anchor: { file: 0, side: 'head', line: 2 },
+  }
+  for (let i = 0; i < 5; i++) review.analysis.groups.push(review.analysis.groups[0])
+  const report = compose(review)
+  const visible = report.body.split('<details>')[0]
+  assert.equal(report.truncated, true)
+  assert.ok(report.body.length <= 2000)
+  assert.match(visible, /The customer may pay twice/)
+  assert.match(visible, /Reloading the page creates a new key/)
+  assert.match(visible, /Architecture match.*Retries bypass its queue/)
+  assert.match(visible, /Full diff.*Incomplete analysis/)
+})

@@ -120,6 +120,7 @@ export async function receive(
       state,
       requestComment: state === 'queued' ? comment?.id : undefined,
       generation: job.generation + 1,
+      lease: job.lease && { token: job.lease.token, until: job.lease.until },
       due: now,
       requestedAt: now,
       attempt: 0,

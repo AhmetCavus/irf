@@ -5,13 +5,19 @@ import { fixture } from './fixture.ts'
 import { work, type Services } from '../server/services/review.ts'
 import { documents, body, policy, spec, root } from './payment.ts'
 import { refresh } from '../core/report.ts'
+import type { History } from '../server/services/history.ts'
+import { digest } from '../core/policy.ts'
 import type { Run } from '../core/evidence.ts'
+
+function criterion(record: History, key: string) {
+  return record.evidence.find((e) => e.criterion === digest(key))
+}
 
 function pilot() {
   const f = fixture(structuredClone(policy))
   f.live.body = body
   const publications: { id: number | undefined; text: string }[] = []
-  const records: unknown[] = []
+  const records: History[] = []
   const services: Services = {
     async record(facts) {
       records.push(facts)
@@ -74,18 +80,18 @@ function pilot() {
 }
 
 test('V-01 V-07 one effective report per ready PR and direct changed-line links', async () => {
-  const { run, publications, job, services, send, payload } = pilot()
+  const { run, publications, job, services, send, payload, records } = pilot()
   await run()
   await run()
   assert.equal(publications.length, 1)
   assert.equal(job().state, 'published')
   const text = publications[0].text
-  assert.match(text, /selection bypassed/)
+  assert.equal(records[0].focused, null)
   assert.match(text, /protected/)
   assert.match(text, /duplicate charges/)
   assert.match(text, /Writer.ts#L41/)
   assert.match(text, /pull\/42\/files/)
-  assert.match(text, /#### CI evidence/)
+  assert.equal(records[0].evidence.length, 2)
   await send({ ...payload, comment: { ...payload.comment, id: 2 } })
   await work(services, job().key)
   assert.equal(publications[1].id, 100)
@@ -191,9 +197,10 @@ test('V-11 partial boundaries preserve standing constraints and out-of-scope war
   await p.run()
   const text = p.publications[0].text
   assert.match(text, /Provisional proposal/)
-  assert.match(text, /Preserve \/ Write failure/)
+  assert.equal(criterion(p.records[0], 'Preserve / Write failure')?.state, 'unverified')
   assert.match(text, /outside declared policy scope/)
-  assert.match(text, /Deferred tasks — 1.3/)
+  assert.doesNotMatch(text, /Deferred tasks/)
+  assert.equal(criterion(p.records[0], 'R3'), undefined)
   assert.doesNotMatch(text, /R3 —/)
 })
 
@@ -241,7 +248,7 @@ test('V-04 V-05 original guarantee and removed regression remain visible with gr
     await p.run()
     const text = p.publications[0].text
     assert.match(text, /prevent duplicate charges/)
-    assert.match(text, /R2 — \*\*verified/)
+    assert.equal(criterion(p.records[0], 'R2')?.state, 'verified')
     assert.match(text, /Failure.test.ts.*removed/)
     assert.match(text, /human inspection outstanding/)
     assert.match(text, explained ? /show an error/ : /Missing rationale/)
@@ -268,6 +275,7 @@ test('V-09 unavailable context and invented lines cannot yield a complete review
 
 test('V-10 V-12 V-13 advisory severity cannot change current evidence', async () => {
   const reports = []
+  const records = []
   for (const severity of ['low', 'high', 'stale', 'pending']) {
     const p = pilot()
     const run = successful()
@@ -287,12 +295,15 @@ test('V-10 V-12 V-13 advisory severity cannot change current evidence', async ()
     })
     await p.run()
     reports.push(p.publications[0].text)
+    records.push(p.records[0])
   }
-  assert.equal(reports[0].split('#### CI evidence')[1], reports[1].split('#### CI evidence')[1])
-  assert.match(reports[1], /R2 — \*\*verified/)
+  assert.deepEqual(records[0].evidence, records[1].evidence)
+  assert.equal(criterion(records[1], 'R2')?.state, 'verified')
   assert.match(reports[1], /Charges may repeat/)
-  assert.match(reports[2], /R1 — \*\*unverified/)
-  assert.match(reports[3], /R1 — \*\*pending.*App 4001/)
+  assert.equal(criterion(records[2], 'R1')?.state, 'unverified')
+  assert.equal(criterion(records[3], 'R1')?.state, 'pending')
+  assert.equal(criterion(records[3], 'R1')?.producer, 4001)
+  assert.match(reports[2], /pending or unverified/)
 })
 
 test('checkout PR 42 groups the high-impact writer and failure test while retaining all six paths', async () => {
@@ -346,15 +357,16 @@ test('checkout PR 42 groups the high-impact writer and failure test while retain
   })
   await p.run()
   const text = p.publications[0].text
-  for (const path of paths) assert.ok(text.includes(path))
+  assert.equal(p.records[0].inventoried, paths.length)
+  assert.equal(p.records[0].focused, 2)
+  assert.doesNotMatch(text, /CheckoutLabels|PaymentData|checkout.md/)
   assert.match(text.split('<details>')[0], /Duplicate charges[\s\S]*PaymentService.ts#L41/)
   assert.doesNotMatch(text.split('<details>')[0], /Retries generate a fresh key/)
   assert.match(text.split('<details>')[1], /Retries generate a fresh key/)
-  assert.match(text, /PaymentService.ts#L41.*PaymentService.test.ts#L66/)
+  assert.match(text, /PaymentService.ts#L41[\s\S]*PaymentService.test.ts#L66/)
   assert.doesNotMatch(text, /Ambiguous status/)
-  assert.match(text, /6\/6 paths inventoried.*2 in focus/)
-  assert.match(text, /R1 — \*\*verified/)
-  assert.match(text, /R2 — \*\*unverified/)
+  assert.equal(criterion(p.records[0], 'R1')?.state, 'verified')
+  assert.equal(criterion(p.records[0], 'R2')?.state, 'unverified')
 })
 
 test('authorization revoked after queueing prevents inference', async () => {
@@ -572,13 +584,25 @@ test('missing check mappings are grouped and an unavailable analysis cannot look
   assert.match(visible, /could not verify/)
   assert.doesNotMatch(visible, /no high-impact issues|Rule |unverified|CI failed/)
   assert.ok(visible.length < 350)
-  assert.match(details, /45 criteria have no linked CI check/)
-  assert.match(details, /Rule 44/)
+  assert.match(details, /No linked CI checks/)
+  assert.equal(p.records[0].evidence.length, 45)
+  assert.doesNotMatch(details, /Rule /)
   assert.doesNotMatch(details, /No trusted mapping/)
 })
 
 test('large reports keep the diff, the most important risk and balanced collapsed details', async () => {
   const p = pilot()
+  const final = p.services.generate
+  p.services.generate = async (local, input) => {
+    const { stage, patches } = JSON.parse(input.prompt)
+    if (stage === 'Comparing results') return final(local, input)
+    return {
+      fact: 'Retries use a fresh key.',
+      consequence: 'The bank may collect twice.',
+      outcome: 'harm',
+      anchor: patches[0].file + ':head:41',
+    }
+  }
   p.live.total = 600
   p.services.github.files = async () => ({
     base: 'b',
@@ -593,9 +617,11 @@ test('large reports keep the diff, the most important risk and balanced collapse
   })
   await p.run()
   const text = p.publications[0].text
-  assert.ok(text.length <= 64000)
-  assert.match(text.split('<details>')[0], /duplicate charges[\s\S]*Full diff.*Incomplete analysis/)
-  assert.match(text, /comment size limit/)
+  assert.ok(text.length <= 2000)
+  assert.match(text.split('<details>')[0], /duplicate charges[\s\S]*Full diff/)
+  assert.equal(p.records[0].examined, 600)
+  assert.equal(p.records[0].inventoried, 600)
+  assert.doesNotMatch(text, /599-long-payment/)
   assert.ok(text.endsWith('</details>'))
 })
 
@@ -647,5 +673,254 @@ test('progress counts request files independently of validated results', async (
   const [visible, detail] = p.publications[0].text.split('<details>')
   assert.match(visible, /█░.*1 of 2.*included in the review request/)
   assert.match(visible, /could not verify/)
-  assert.match(detail, /0 sent in a validated review/)
+  assert.equal(p.records[0].examined, 0)
+  assert.match(detail, /Unavailable or partial patches excluded/)
+})
+
+test('a plain manual review loads only newly completed tasks from one active proposal', async () => {
+  const p = pilot()
+  p.live.total = 2
+  p.live.body = 'Review the payment retry experience.'
+  const source = documents.get(root + 'tasks.md')!.replace('[ ] 1.1', '[x] 1.1')
+  const baseline = new Map(documents).set(root + 'tasks.md', source)
+  const head = new Map(documents).set(root + 'tasks.md', source.replace('[ ] 1.2', '[x] 1.2'))
+  const files = p.services.github.files
+  p.services.github.files = async (...args) => {
+    const diff = await files(...args)
+    diff.files.push({
+      path: root + 'tasks.md',
+      previous: undefined,
+      status: 'modified',
+      changes: 2,
+      patch: '@@ -2 +2 @@\n-- [ ] 1.2 Preserve keys\n+- [x] 1.2 Preserve keys',
+    })
+    return diff
+  }
+  let reads = 0
+  p.services.github.documents = async (_, path) => {
+    assert.equal(path, root)
+    return { files: reads++ ? head : baseline, gaps: [] }
+  }
+  p.services.generate = async (_, request) => {
+    assert.deepEqual(JSON.parse(request.prompt).inputs.tasks, [['1.2', 'Preserve keys']])
+    return {
+      comparison: {
+        task: '1.2',
+        promise: 'Avoid duplicate charges.',
+        judgment: 'The retry reuses the payment key.',
+        delivery: 'sound',
+        engineering: 'sound',
+        reliability: 'sound',
+      },
+      overview: { text: 'Payments can be retried.', anchor: { file: 0, side: 'head', line: 41 } },
+      challenge: 'What if the gateway response is lost?',
+      strength: [],
+      groups: [],
+    }
+  }
+  await p.run()
+  const text = p.publications[0].text
+  assert.match(text, /Detected from .*tasks.md.*1.2.*Partial review/)
+  assert.match(text, /Avoid duplicate charges/)
+  assert.doesNotMatch(text, /Supply exactly one|Expected evidence —|Final delivery requested/)
+  assert.deepEqual((p.records[0] as { tasks: string[] }).tasks, ['1.2'])
+})
+
+test('a large specification yields one grounded behavior check and no catalog of unrelated rules', async () => {
+  const unrelated = Array.from(
+    { length: 633 },
+    (_, i) => '#### Scenario: Existing rule ' + i + '\nKeep this behavior',
+  ).join('\n')
+  const path = 'openspec/specs/checkout/spec.md'
+  const baseline = new Map(documents)
+  baseline.set(path, '## Requirements\n### Requirement: Checkout\nSHALL retain keys\n' + unrelated)
+  const candidate = new Map(baseline)
+  const added = '#### Scenario: Lost receipt\nRetry without a second debit'
+  candidate.set(path, baseline.get(path) + '\n#### Scenario: Happy path\nThe payment completes.\n' + added)
+  const valid = {
+    task: '1.2',
+    scenario: 'Lost receipt',
+    question: 'Can a retry charge the customer twice?',
+    observation: 'The test retries only before the bank accepts payment.',
+    check: 'Disconnect after payment and retry the same purchase.',
+    anchor: '0:head:41',
+    outcome: 'uncertain',
+  }
+  for (const override of [
+    {},
+    { task: '1.3' },
+    { scenario: 'Existing rule 9' },
+    { question: 'Does the test exercise the scenario?' },
+    { question: 'Could I ask about the change?' },
+    { observation: "The test clicks 'Submit another payment' twice." },
+    { anchor: '0:head:77' },
+    { observation: 'The retry test only checks the.' },
+    { observation: 'The test covers one payment,e.' },
+    { check: 'The tests check the payment screen.' },
+    { check: 'Read PRIVATE-CANARY-991.' },
+  ]) {
+    const p = pilot()
+    p.policy.local = { host: 'agent', model: 'test', contextBytes: 32000, timeoutMs: 1000 }
+    let reads = 0
+    p.services.github.documents = async () => ({ files: reads++ ? candidate : baseline, gaps: [] })
+    let prompt = '',
+      schema = ''
+    p.services.generate = async (_, input) => {
+      if (JSON.parse(input.prompt).stage) return {}
+      prompt = input.prompt
+      schema = JSON.stringify(input.jsonSchema)
+      return { ...valid, ...override }
+    }
+    await p.run()
+    const { inputs, patches } = JSON.parse(prompt)
+    assert.deepEqual(inputs.scenarioChanges, [{ added: [added], removed: [] }])
+    assert.deepEqual(inputs.criteria, [])
+    assert.deepEqual(
+      patches.map((p: { file: number }) => p.file),
+      [0],
+    )
+    assert.deepEqual(JSON.parse(schema).properties.anchor.enum, ['0:head:41'])
+    assert.ok(p.records[0].evidence.length >= 633)
+    const text = p.publications[0].text
+    assert.ok(text.length <= 2000)
+    assert.match(text, /Full diff.*Incomplete analysis/)
+    assert.doesNotMatch(text, /Existing rule|Deferred tasks|PRIVATE-CANARY|\/100|Existing guarantee changed/)
+    if (Object.keys(override).length) {
+      assert.doesNotMatch(text, /Can a retry|#L77|no high-impact issues/)
+      assert.equal(p.records[0].examined, 0)
+    } else {
+      assert.ok(
+        text.includes(valid.question) && text.includes(valid.observation) && text.includes(valid.check),
+      )
+      assert.match(text, /Writer.ts#L41/)
+      assert.equal(p.records[0].examined, 1)
+      assert.deepEqual(p.records[0].groups, [])
+      assert.doesNotMatch(JSON.stringify(p.records), /Can a retry|The test retries/)
+    }
+  }
+})
+
+test('very long paths and many serious findings cannot crowd out the primary risk or full diff', async () => {
+  const p = pilot()
+  const files = p.services.github.files
+  p.services.github.files = async (...args) => {
+    const diff = await files(...args)
+    diff.files[0].path = 'src/payments/' + 'deep/'.repeat(400) + 'Writer.ts'
+    return diff
+  }
+  p.services.generate = async () => ({
+    groups: Array.from({ length: 24 }, () => ({
+      severity: 'high',
+      observation: 'The operation key changes on retry.',
+      impact: 'Customers can pay twice.',
+      inspect: 'Drop the connection after payment.',
+      anchors: ['0:head:41'],
+    })),
+  })
+  await p.run()
+  const text = p.publications[0].text
+  assert.ok(text.length <= 2000)
+  assert.match(text, /Customers can pay twice[\s\S]*Drop the connection[\s\S]*Full diff.*Incomplete analysis/)
+  assert.equal(p.records[0].groups.length, 24)
+  assert.equal(p.records[0].truncated, true)
+  assert.ok(text.endsWith('</details>'))
+})
+
+function oversizedPilot() {
+  const p = pilot()
+  p.live.total = 4
+  p.services.github.files = async () => ({
+    base: 'b',
+    gaps: [],
+    files: ['src/payments/Writer.ts', 'checkout.css', 'tests/Writer.test.ts', 'docs/retry.md'].map(
+      (path) => ({
+        path,
+        status: 'modified',
+        previous: undefined,
+        changes: 1,
+        patch: '@@ -0,0 +41 @@\n+' + 'x'.repeat(9800),
+      }),
+    ),
+  })
+  return p
+}
+
+test('multiple passes renew the same lease and publish exactly one reconciled assessment', async () => {
+  const p = oversizedPilot()
+  const stages: (import('../core/passes.ts').Progress | undefined)[] = []
+  const leases: (string | undefined)[] = []
+  const final = p.services.generate
+  p.services.generate = async (local, input) => {
+    const { stage, patches } = JSON.parse(input.prompt)
+    stages.push(p.job().lease?.progress)
+    leases.push(p.job().lease?.token)
+    if (stage === 'Comparing results') return final(local, input)
+    if (stage === 'Business logic')
+      return {
+        recap: 'Customers can retry a payment.',
+        why: 'A new key can create a second charge.',
+        reason: 'When the bank responds, the payment succeeds.',
+        shortfall: 'A lost response can cause duplicate charges.',
+        rating: 'mixed',
+        anchor: '0:head:41',
+      }
+    if (stage === 'Proposal match')
+      return {
+        reference: '1.2',
+        rating: 'mixed',
+        reason: 'Customers can retry a payment.',
+        shortfall: 'The original payment key changes.',
+      }
+    return {
+      fact: 'The test simulates a timeout.',
+      consequence: 'The charge may be repeated.',
+      outcome: 'uncertain',
+      anchor: patches[0].file + ':head:41',
+    }
+  }
+  await p.run()
+  assert.deepEqual(
+    stages,
+    [
+      'Implementation',
+      'User experience',
+      'Tests',
+      'Supporting changes',
+      'Comparing results',
+      'Business logic',
+      'Proposal match',
+    ].map((stage, i) => ({ stage, current: i + 1, total: 7 })),
+  )
+  assert.equal(new Set(leases).size, 1)
+  assert.equal(p.job().lease, undefined)
+  assert.equal(p.publications.length, 1)
+  assert.match(p.publications[0].text, /duplicate charges/)
+  assert.equal(p.records.length, 1)
+  assert.equal(p.records[0].examined, 4)
+  assert.doesNotMatch(JSON.stringify([p.records, p.job()]), /simulates a timeout|Writer.ts|xxxxx/)
+})
+
+test('stale or unauthorized work stops between passes and retains no analysis', async () => {
+  for (const changed of ['revision', 'permission', 'generation', 'expired']) {
+    const p = oversizedPilot()
+    let calls = 0
+    p.services.generate = async () => {
+      calls++
+      if (changed === 'revision') p.live.head = 'new'
+      if (changed === 'permission') p.services.github.authorized = async () => false
+      if (changed === 'generation') p.job().generation++
+      const lease = p.job().lease
+      if (changed === 'expired' && lease) lease.until = 0
+      return {
+        fact: 'The bank accepts the request.',
+        consequence: 'Retries may charge the customer twice.',
+        outcome: 'harm',
+        anchor: '0:head:41',
+      }
+    }
+    await p.run()
+    assert.equal(calls, 1, changed)
+    assert.equal(p.records.length, 0)
+    assert.ok(p.publications.every((r) => r.text === refresh))
+  }
 })

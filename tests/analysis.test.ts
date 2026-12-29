@@ -85,6 +85,8 @@ test('oversized standing requirements leave room for changed requirements and us
     for (const name of ['observation', 'impact', 'inspect']) {
       const pattern = new RegExp(fields[name].pattern)
       assert.match('Inspect the retry path.', pattern)
+      assert.match('Try 1.25 and 2.50 dollars.', pattern)
+      assert.doesNotMatch('The first example, i.2.', pattern)
       assert.doesNotMatch('First sentence. Second sentence.', pattern)
       assert.doesNotMatch('The response was cut off in the', pattern)
       assert.doesNotMatch('source/path.ts', pattern)
@@ -185,4 +187,79 @@ test('an overview must be anchored in the submitted patch and cannot disclose so
     assert.ok(review.gaps.length)
     assert.doesNotMatch(JSON.stringify(review), /CANARY/)
   }
+})
+
+test('the prompt identifies allowed changed lines across separate hunks', async () => {
+  const changes = inventory(
+    [
+      {
+        path: 'sample.ts',
+        status: 'modified',
+        changes: 4,
+        patch: '@@ -1,2 +1,3 @@\n keep\n-old\n+one\n+two\n@@ -8,0 +10,1 @@\n+last',
+      },
+    ],
+    1,
+    policy,
+  )
+  let cited
+  await analyze(policy.local, intent, changes, async (_, request) => {
+    cited = JSON.parse(request.prompt).patches[0].cite
+    return {}
+  })
+  assert.deepEqual(cited, ['base:2', 'head:2-3', 'head:10'])
+})
+
+test('a large proposal retains the objective, scoped tasks and decisive implementation before unrelated criteria', async () => {
+  const large = structuredClone(intent)
+  large.candidate.proposal =
+    '# Proposal\n## Why\nPrevent duplicate payment attempts.\n## What Changes\n' + 'Other work. '.repeat(3200)
+  large.criteria = Array.from({ length: 630 }, (_, i) => 'Another workflow ' + i)
+  const changes = inventory(
+    ['styles.css', 'retry.ts', 'retry.test.ts'].map((path, i) => ({
+      path,
+      status: 'added',
+      changes: 1,
+      patch: '@@ -0,0 +6 @@\n+' + 'x'.repeat([8000, 9600, 4800][i]),
+    })),
+    3,
+    policy,
+  )
+  const review = await analyze({ ...policy.local!, host: 'agent' }, large, changes, async (_, request) => {
+    const { inputs, patches } = JSON.parse(request.prompt)
+    assert.match(inputs.proposal, /Proposal excerpt.*\n## Why\nPrevent duplicate/)
+    assert.equal(inputs.tasks.length, 2)
+    assert.ok(
+      request.jsonSchema &&
+        'properties' in request.jsonSchema &&
+        (request.jsonSchema.properties as Record<string, unknown>).comparison,
+    )
+    assert.deepEqual(
+      patches.slice(0, 2).map((p: { file: number }) => p.file),
+      [1, 2],
+    )
+    assert.ok(Buffer.byteLength(JSON.stringify(request)) <= 32000)
+    return { overview: { text: 'Retries now retain their payment key.', anchor: '1:head:6' }, groups: [] }
+  })
+  assert.equal(review.overview?.anchor.line, 6)
+  assert.match(review.gaps.join(' '), /excerpt of the proposal/)
+})
+
+test('the reviewer classifies concrete harm before elevating a finding', async () => {
+  let schema = ''
+  const review = await analyze(policy.local, intent, files, async (_, request) => {
+    schema = JSON.stringify(request.jsonSchema)
+    return {
+      groups: [
+        { ...concern, severity: 'wrong result' },
+        { ...concern, severity: 'no material harm', impact: 'The label is wider.' },
+      ],
+    }
+  })
+  const choices = JSON.parse(schema).properties.groups.items.properties.severity.enum
+  assert.ok(choices.includes('wrong result') && !choices.includes('high'))
+  assert.deepEqual(
+    review.groups.map((g) => g.severity),
+    ['high', 'low'],
+  )
 })
