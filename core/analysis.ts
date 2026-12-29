@@ -5,7 +5,7 @@ import { changedScenarios, evolution, repair, section, type Intent } from './spe
 
 // The hosted reviewer may select an explicit changed-line reference. Keep the
 // object form for direct and older reviewers. Both use the same local checks.
-const anchor = z.preprocess(
+export const anchor = z.preprocess(
   (value) => {
     if (typeof value !== 'string') return value
     const match = value.match(/^(\d+):(base|head):(\d+)$/)
@@ -49,7 +49,7 @@ const group = z.strictObject({
   anchors: z.array(anchor).min(1).max(12),
 })
 const overview = z.strictObject({ text: prose, anchor })
-const level = z.enum(['broken', 'weak', 'mixed', 'sound', 'strong', 'unknown'])
+export const level = z.enum(['broken', 'weak', 'mixed', 'sound', 'strong', 'unknown'])
 const comparison = z.strictObject({
   task: z.string().min(1).max(80),
   promise: prose,
@@ -108,6 +108,7 @@ export const analysisIssue = z.enum([
   'Local endpoint failed or timed out',
 ])
 export type Analysis = {
+  card?: import('./scorecard.ts').Card | null
   scenario?: z.infer<typeof scenarioReview>
   overview?: z.infer<typeof overview>
   comparison?: z.infer<typeof comparison>
@@ -133,17 +134,21 @@ export function copied(groups: Group[], inventory: Inventory, ...sentences: (str
     .join('\n')
     .toLowerCase()
   if (/https?:|www\.|[\w-]+\.[a-z]{2,}/i.test(text)) return true
-  for (const file of inventory.files) {
-    for (const line of file.patch?.split('\n') ?? []) {
-      const raw = line.slice(1).trim()
-      if (raw.length >= 6 && text.includes(raw.toLowerCase())) return true
-      for (const token of raw.match(/[a-zA-Z0-9_-]{6,}/g) ?? []) {
-        if (
-          (/[0-9_-]|[a-z][A-Z]|[A-Z]{3}/.test(token) || token.length > 16) &&
-          text.includes(token.toLowerCase())
-        )
-          return true
-      }
+  return inventory.files.some((f) => f.patch && echoesSource(text, f.patch, true))
+}
+
+export function echoesSource(sentence: string, source: string, patch = false) {
+  const text = sentence.toLowerCase()
+  if (source.toLowerCase().includes(text) && text.length > 0) return true
+  for (const line of source.split('\n')) {
+    const raw = (patch ? line.slice(1) : line).trim()
+    if (raw.length >= 6 && text.includes(raw.toLowerCase())) return true
+    for (const token of raw.match(/[a-zA-Z0-9_-]{6,}/g) ?? []) {
+      if (
+        (/[0-9_-]|[a-z][A-Z]|[A-Z]{3}/.test(token) || token.length > 16) &&
+        text.includes(token.toLowerCase())
+      )
+        return true
     }
   }
   return false

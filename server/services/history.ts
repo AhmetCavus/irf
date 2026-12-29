@@ -5,7 +5,16 @@ import type { Job } from './jobs.ts'
 export function scoreBasis(review: Review, policy: Policy) {
   const { intent, evidence } = review
   return digest([
-    'rubric-1',
+    review.analysis.card
+      ? [
+          'rubric-2',
+          Boolean(
+            review.analysis.card.architecture && review.analysis.card.architecture.rating !== 'unknown',
+          ),
+          review.analysis.issue ?? null,
+          review.inventory.gaps.length,
+        ]
+      : 'rubric-1',
     policy,
     review.pr,
     review.target,

@@ -1,5 +1,5 @@
 import { Award, ChevronDown, CircleAlert, GitPullRequest, Telescope, TrendingUp } from 'lucide-react'
-import { achievement, rubric, type Score } from '../core/score'
+import { achievement, dimensions, rubric, type Score } from '../core/score'
 import { External, time, type Report } from './common'
 
 function Gauge({ score }: { score?: Score }) {
@@ -39,7 +39,9 @@ function verdict(score?: Score) {
   if (score.failed) return 'Check the failing scenario'
   if (score.values.delivery < 75) return 'Revisit the promised behavior'
   if (score.values.reliability < 75) return 'Walk through the failure path'
-  if (score.values.engineering < 75) return 'Review the implementation trade-off'
+  if (score.version === 2 && score.values.engineering === null) return 'Architecture match unrated'
+  if (score.values.engineering !== null && score.values.engineering < 75)
+    return 'Review the implementation trade-off'
   return 'The change supports the declared goal'
 }
 
@@ -50,7 +52,7 @@ function Breakdown({ score }: { score: Score }) {
         How the score works <ChevronDown size={16} />
       </summary>
       <div className="criteria">
-        {rubric.map(({ title, key, weight }) => {
+        {(score.version === 2 ? dimensions : rubric).map(({ title, key, weight }) => {
           const value = score.values[key]
           return (
             <div key={key}>
@@ -67,9 +69,15 @@ function Breakdown({ score }: { score: Score }) {
         })}
       </div>
       <small>
-        Ratings range from 0 (broken) to 100 (strong) in steps of 25. A high-impact risk caps reliability at
-        50. Test confidence uses only trusted outcomes ({score.passed} passed, {score.failed} failed). Unrated
-        categories carry no weight.
+        {score.version === 2 ? (
+          'The score uses the reviewed scope. Unrated dimensions carry no weight. CI results are reported separately.'
+        ) : (
+          <>
+            Ratings range from 0 (broken) to 100 (strong) in steps of 25. A high-impact risk caps reliability
+            at 50. Test confidence uses only trusted outcomes ({score.passed} passed, {score.failed} failed).
+            Unrated categories carry no weight.
+          </>
+        )}
       </small>
       {score.previous !== undefined && (
         <small>
@@ -130,7 +138,7 @@ export function ReviewCard({ report: r }: { report: Report }) {
                 <CircleAlert size={13} /> Incomplete analysis ·{' '}
               </>
             )}
-            {score?.limited ? 'Limited test evidence · ' : ''}Advisory only
+            {score?.limited ? 'Limited evidence · ' : ''}Advisory only
           </small>
           {r.issue && <small>{r.issue}</small>}
           {r.truncated && <small>Report truncated</small>}

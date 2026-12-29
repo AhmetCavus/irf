@@ -766,6 +766,7 @@ test('a large specification yields one grounded behavior check and no catalog of
     let prompt = '',
       schema = ''
     p.services.generate = async (_, input) => {
+      if (JSON.parse(input.prompt).stage) return {}
       prompt = input.prompt
       schema = JSON.stringify(input.jsonSchema)
       return { ...valid, ...override }
@@ -854,6 +855,15 @@ test('multiple passes renew the same lease and publish exactly one reconciled as
     stages.push(p.job().lease?.progress)
     leases.push(p.job().lease?.token)
     if (stage === 'Comparing results') return final(local, input)
+    if (stage === 'Business logic')
+      return {
+        recap: 'Customers can retry a payment.',
+        why: 'A new key can create a second charge.',
+        rating: 'mixed',
+        anchor: '0:head:41',
+      }
+    if (stage === 'Proposal match')
+      return { reference: '1.2', rating: 'mixed', reason: 'The retry can create another charge.' }
     return {
       fact: 'The test simulates a timeout.',
       consequence: 'The charge may be repeated.',
@@ -864,9 +874,15 @@ test('multiple passes renew the same lease and publish exactly one reconciled as
   await p.run()
   assert.deepEqual(
     stages,
-    ['Implementation', 'User experience', 'Tests', 'Supporting changes', 'Comparing results'].map(
-      (stage, i) => ({ stage, current: i + 1, total: 5 }),
-    ),
+    [
+      'Implementation',
+      'User experience',
+      'Tests',
+      'Supporting changes',
+      'Comparing results',
+      'Business logic',
+      'Proposal match',
+    ].map((stage, i) => ({ stage, current: i + 1, total: 7 })),
   )
   assert.equal(new Set(leases).size, 1)
   assert.equal(p.job().lease, undefined)

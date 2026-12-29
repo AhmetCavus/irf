@@ -17,24 +17,31 @@ type Topic = (typeof topics)[number]
 const maxPasses = 32
 export const progress = z
   .strictObject({
-    stage: z.enum([...topics, 'Reviewing changes', 'Comparing results']),
+    stage: z.enum([
+      ...topics,
+      'Reviewing changes',
+      'Comparing results',
+      'Business logic',
+      'Proposal match',
+      'Architecture match',
+    ]),
     current: z
       .int()
       .positive()
-      .max(maxPasses + 1),
+      .max(maxPasses + 4),
     total: z
       .int()
       .positive()
-      .max(maxPasses + 1),
+      .max(maxPasses + 4),
   })
   .refine((value) => value.current <= value.total)
 export type Progress = z.infer<typeof progress>
-type Checkpoint = (value: Progress) => Promise<boolean>
+export type Checkpoint = (value: Progress) => Promise<boolean>
 type Plan = ReturnType<typeof prepareRequest>
 type Part = { file: number; path: string; patch: string; lines: string[] }
 type Batch = { stage: Topic; parts: Part[]; body: ReviewInput; choices: string[] }
 
-function topic(path: string): Topic {
+export function topic(path: string): Topic {
   if (
     /(^|\/)(__tests__|tests?|specs?|e2e|fixtures?)\/|[._-](test|spec|fixture)\.|Test\./i.test(path) &&
     !path.startsWith('openspec/')

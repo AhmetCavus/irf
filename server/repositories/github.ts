@@ -181,18 +181,20 @@ export function githubRepository(policy: Policy, api: Octokit, publisher?: () =>
       }
       return { blobs, gaps }
     },
-    async documents(blobs: Map<string, string>, root: string | undefined) {
+    async documents(blobs: Map<string, string>, root: string | undefined, references?: ReadonlySet<string>) {
       const files = new Map<string, string>()
       const gaps: string[] = []
       for (const [path, file_sha] of blobs) {
         if (
-          !(path.startsWith('openspec/specs/') && path.endsWith('/spec.md')) &&
-          !(
-            root &&
-            (path === root + 'proposal.md' ||
-              path === root + 'tasks.md' ||
-              (path.startsWith(root + 'specs/') && path.endsWith('/spec.md')))
-          )
+          references
+            ? !references.has(path)
+            : !(path.startsWith('openspec/specs/') && path.endsWith('/spec.md')) &&
+              !(
+                root &&
+                (path === root + 'proposal.md' ||
+                  path === root + 'tasks.md' ||
+                  (path.startsWith(root + 'specs/') && path.endsWith('/spec.md')))
+              )
         )
           continue
         try {

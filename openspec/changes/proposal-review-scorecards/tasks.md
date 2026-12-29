@@ -22,3 +22,9 @@
 - [x] 5.1 Plan bounded local passes over available text changes and synthesize validated evidence across files. Test large patches, coverage, partial failures and one concise report.
 - [x] 5.2 Renew the owned job lease between passes, recheck access and revision, and display safe live progress in Dashboard and Reviews. Test cancellation, retention and publication.
 - [x] 5.3 Verify the deployed reviewer with a read-only replay, document limitations and run project checks.
+
+## 6. PR recap and scoring
+
+- [x] 6.1 Select and validate a central implementation line separately from findings. Give the reader a recap and an explanation of how the change works.
+- [x] 6.2 Evaluate proposal match, business logic and architecture match using bounded local requests and target evidence. Version score comparisons and keep prior cards readable.
+- [x] 6.3 Verify coverage, safety, concise publication and private progress. Document the rubric and replay without publishing.

@@ -1,6 +1,6 @@
 import type { ReviewStage } from './activity.ts'
 import { history, scoreBasis, type History } from './history.ts'
-import { reviewChanges } from '../../core/passes.ts'
+import { referencePaths, reviewPull } from '../../core/scorecard.ts'
 import type { Generate } from '../../core/analysis.ts'
 import { evidence } from '../../core/evidence.ts'
 import { inventory } from '../../core/inventory.ts'
@@ -50,10 +50,14 @@ async function collect(services: Services, job: Job, pull: Pull, policy: Policy)
   const hint =
     diff.gaps.length || left.gaps.length || right.gaps.length ? undefined : checklist(pull.body, changes)
   const root = declaration(pull.body)?.root ?? hint?.root
-  const [baseline, candidate, ci] = await Promise.all([
+  const paths = policy.local ? referencePaths(left.blobs, changes) : new Set<string>()
+  const [baseline, candidate, ci, references] = await Promise.all([
     github.documents(left.blobs, root),
     github.documents(right.blobs, root),
     observeRuns(github, pull.head, right.blobs),
+    paths.size
+      ? github.documents(left.blobs, undefined, paths).catch(() => ({ files: new Map<string, string>() }))
+      : undefined,
   ])
   const intent = resolve(
     pull.body,
@@ -67,15 +71,22 @@ async function collect(services: Services, job: Job, pull: Pull, policy: Policy)
   if (identity(current, services.policy()) !== job.revision || !owns(job, await services.jobs.get(job.key)))
     return null
   let first = true
-  const analysis = await reviewChanges(policy.local, intent, changes, services.generate, async (progress) => {
-    if (!first) {
-      if (!owns(job, await services.jobs.get(job.key)) || !job.requestComment) return false
-      if (!(await github.authorized(job.pr, job.requestComment))) return false
-      if (identity(await github.pull(job.pr), services.policy()) !== job.revision) return false
-    }
-    first = false
-    return Boolean(await checkpoint(services.jobs, job, progress))
-  })
+  const analysis = await reviewPull(
+    policy.local,
+    intent,
+    changes,
+    services.generate,
+    async (progress) => {
+      if (!first) {
+        if (!owns(job, await services.jobs.get(job.key)) || !job.requestComment) return false
+        if (!(await github.authorized(job.pr, job.requestComment))) return false
+        if (identity(await github.pull(job.pr), services.policy()) !== job.revision) return false
+      }
+      first = false
+      return Boolean(await checkpoint(services.jobs, job, progress))
+    },
+    references?.files ?? new Map(),
+  )
   if (!analysis) return null
   const review: Review = {
     repository: policy.repository,
@@ -121,7 +132,7 @@ async function processJob(services: Services, job: Job, stage: (value: ReviewSta
       ? await collect(services, job, live, config)
       : null
   const previous =
-    collected && collected.review.analysis.comparison
+    collected && collected.review.analysis.card
       ? await services.previous?.(job.pr, live.head, scoreBasis(collected.review, config))
       : undefined
   const report = collected && compose(collected.review, previous)

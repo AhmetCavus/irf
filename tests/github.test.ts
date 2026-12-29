@@ -119,3 +119,32 @@ test('Octokit joins a push workflow attempt to its own job and check without fol
     '/repos/example/online-checkout/check-runs/13',
   ])
 })
+
+test('target references read only the selected blobs, without including OpenSpec or absent paths', async () => {
+  const calls: string[] = []
+  const api = new Octokit({
+    request: {
+      fetch: async (url: string) => {
+        calls.push(url)
+        const blob = {
+          encoding: 'base64',
+          content: Buffer.from('Prior behavior').toString('base64'),
+          size: 14,
+        }
+        return Object.defineProperty(Response.json(blob), 'url', { value: url })
+      },
+    },
+  })
+  const tree = new Map([
+    ['src/pay.ts', 'pinned'],
+    ['openspec/specs/payments/spec.md', 'spec'],
+    ['unrelated.ts', 'other'],
+  ])
+  const { files } = await githubRepository(policy, api).documents(
+    tree,
+    undefined,
+    new Set(['src/pay.ts', 'absent.ts']),
+  )
+  assert.deepEqual([...files], [['src/pay.ts', 'Prior behavior']])
+  assert.deepEqual(calls, ['https://api.github.com/repos/' + policy.repository + '/git/blobs/pinned'])
+})

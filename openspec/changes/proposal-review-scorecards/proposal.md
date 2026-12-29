@@ -4,6 +4,8 @@ A list of checks leaves the maintainer to reconstruct the promised outcome and j
 
 ## What Changes
 
+- Lead with a PR recap and a pinned link to the implementation that drives it, independent of defects. Rate proposal match, business logic and architecture match separately. The operator needs to understand the foundation of a change and judge it against repository conventions.
+
 - Review oversized diffs in sequential passes and compare their evidence before publishing one compact result. The operator requested broader analysis after one request covered only three of fourteen files. Show live progress in the private admin.
 - Limit the entire GitHub review to 2,000 characters. An exhaustive report obscured the decision and left too little room for relevant context. Keep inventories and routine evidence in IRF, prioritize changed scenarios and show one consequential check.
 - Prefer the PR description and detect newly checked tasks from one active checklist when no scope fields are present. This addresses an empty-description PR where the operator had already checked the tasks. Keep the assessment partial and use a labeled objective excerpt for large proposals.

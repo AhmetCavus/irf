@@ -65,6 +65,25 @@ IRF SHALL review available text patches across sequential bounded local requests
 - **WHEN** the worker loses ownership, authorization or the current revision between calls
 - **THEN** it stops inference, discards stale evidence and never publishes that assessment
 
+### Requirement: Explain the implementation and score its fit
+
+IRF SHALL summarize the change and identify the central implementation with an explanation and a validated line link independent of findings. IRF SHALL distinguish proposal match, business logic and architecture match, evaluate architecture against the pinned target and disclose unavailable evidence. It SHALL retain the full-diff link and advisory status.
+
+#### Scenario: A sound change has no findings
+
+- **WHEN** a scoped implementation changes behavior and no defect is established
+- **THEN** the report shows the recap and why the chosen changed implementation line matters without inventing a problem
+
+#### Scenario: Supporting files provide the only citation
+
+- **WHEN** only a test, metadata or an unsupported location is proposed as the foundation
+- **THEN** IRF omits the unsupported implementation claim and withholds its grade
+
+#### Scenario: Evidence is limited
+
+- **WHEN** all usable text is reviewed but non-text assets or architecture guidance are unavailable
+- **THEN** IRF labels limited coverage, identifies any unrated category and computes a scoped score only if proposal and logic evidence are sufficient
+
 ## MODIFIED Requirements
 
 ### Requirement: Explicit intent and scope
