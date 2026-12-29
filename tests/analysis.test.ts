@@ -81,6 +81,13 @@ test('oversized standing requirements leave room for changed requirements and us
   const local = { host: 'agent' as const, model: 'test', contextBytes: 32000, timeoutMs: 1000 }
   const review = await analyze(local, large, files, async (_, request) => {
     const { inputs, patches } = JSON.parse(request.prompt)
+    const fields = JSON.parse(JSON.stringify(request.jsonSchema)).properties.groups.items.properties
+    for (const name of ['observation', 'impact', 'inspect']) {
+      const pattern = new RegExp(fields[name].pattern)
+      assert.match('Inspect the retry path.', pattern)
+      assert.doesNotMatch('source/path.ts', pattern)
+      assert.doesNotMatch('return { data };', pattern)
+    }
     const wire = JSON.stringify({
       messages: [{ role: 'user', content: request.prompt }],
       instructions: request.instructions,
@@ -128,4 +135,37 @@ test('an oversized proposal, escaped text and a huge patch cannot crowd out a sm
   assert.deepEqual(review.examined, [1])
   assert.match(review.gaps.join(' '), /Proposal omitted/)
   assert.match(review.gaps.join(' '), /Outside local budget writer.ts/)
+})
+
+test('mixed references retain only supported file sides and disclose incomplete coverage', async () => {
+  const valid = concern.anchors[0]
+  const wrongLine = { ...valid, line: 999 }
+  const wrongSide = { ...valid, side: 'base' }
+  const unknownFile = { ...valid, file: 999 }
+  const result = await analyze(policy.local, intent, files, async () => ({
+    groups: [
+      { ...concern, anchors: [wrongLine, valid] },
+      { ...concern, anchors: [valid, wrongSide] },
+      { ...concern, anchors: [valid, unknownFile] },
+      { ...concern, anchors: [wrongLine] },
+    ],
+  }))
+  assert.deepEqual(result.groups, [concern])
+  assert.deepEqual(result.examined, [0])
+  assert.equal(result.issue, 'Excluded invalid changed-line anchors')
+  assert.match(result.gaps.join(' '), /4 invalid changed-line anchor.*3 unsupported finding/)
+  assert.doesNotMatch(JSON.stringify(result), /999/)
+})
+
+test('partial anchor handling still rejects a response that echoes private source', async () => {
+  const review = await analyze(policy.local, intent, files, async () => ({
+    groups: [
+      concern,
+      { ...concern, observation: 'PRIVATE-CANARY-991', anchors: [{ file: 0, side: 'head', line: 9 }] },
+    ],
+  }))
+  assert.deepEqual(review.groups, [])
+  assert.deepEqual(review.examined, [])
+  assert.equal(review.issue, 'Rejected model output')
+  assert.doesNotMatch(JSON.stringify(review), /CANARY/)
 })

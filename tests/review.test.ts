@@ -484,3 +484,29 @@ test('publication retries report a bounded stage and status without GitHub error
   )
   assert.deepEqual(failed, { stage: 'Verifying repository access', httpStatus: undefined })
 })
+
+test('publication retains a valid link, discloses a bad citation and excludes it from history', async () => {
+  const p = pilot()
+  p.services.generate = async () => ({
+    groups: [
+      {
+        severity: 'medium',
+        observation: 'Retries use a new key.',
+        impact: 'Charges may repeat.',
+        inspect: 'Check the retry path.',
+        anchors: [
+          { file: 0, side: 'head', line: 41 },
+          { file: 0, side: 'head', line: 999 },
+        ],
+      },
+    ],
+  })
+  await p.run()
+  const text = p.publications[0].text
+  assert.match(text, /Incomplete analysis/)
+  assert.match(text, /Retries use a new key/)
+  assert.match(text, /#L41/)
+  assert.match(text, /1 invalid changed-line anchor/)
+  assert.doesNotMatch(text, /#L999/)
+  assert.doesNotMatch(JSON.stringify(p.records), /"line":999/)
+})

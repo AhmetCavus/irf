@@ -26,4 +26,5 @@
 ## 5. Managed review recovery
 
 - [x] 5.1 Preserve usable changed lines when specification context exceeds the configured request budget. Disclose every reduction and keep full deterministic coverage independent of the model.
-- [ ] 5.2 Show safe review failure stages and HTTP status in Activity. Verify publication and retry behavior on the pending manual review without weakening the publication guard.
+- [x] 5.2 Show safe review failure stages and HTTP status in Activity. Verify publication and retry behavior on the pending manual review without weakening the publication guard.
+- [x] 5.3 Exclude invalid line references without losing independently grounded findings. Disclose discarded references and keep the result incomplete.
