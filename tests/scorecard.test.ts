@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { referencePaths, reviewPull } from '../core/scorecard.ts'
 import { inventory } from '../core/inventory.ts'
 import { compose, type Review } from '../core/report.ts'
-import { resolve } from '../core/specification.ts'
+import { checklist, resolve } from '../core/specification.ts'
 import { body, documents, policy } from './payment.ts'
 import { history, scoreBasis } from '../server/services/history.ts'
 
@@ -62,12 +62,13 @@ async function sample(
   refs = target,
   architecture: object = design,
   match: object = proposal,
+  scope = intent,
 ) {
   const requests: string[] = []
   const stages: string[] = []
   const result = await reviewPull(
     local,
-    intent,
+    scope,
     inv,
     async (_, input) => {
       requests.push(JSON.stringify(input))
@@ -91,7 +92,7 @@ async function sample(
     base: 'b'.repeat(40),
     target: 'c'.repeat(40),
     inventory: inv,
-    intent,
+    intent: scope,
     evidence: [],
     analysis: result,
     gaps: [],
@@ -768,4 +769,60 @@ test('a different task on the same line cannot confirm a proposal deduction', as
   assert.equal(reads, 2)
   assert.deepEqual(analysis.card?.proposal?.deductions, [])
   assert.equal(analysis.card?.uncertain?.impact, defect.impact)
+})
+
+test('missing, malformed and ambiguous scope leave business and architecture evidence intact', async () => {
+  for (const description of [
+    '',
+    body.replace('1.2', '1.9'),
+    'See openspec/changes/one and openspec/changes/two.',
+  ]) {
+    const scope = resolve(description, documents, documents, policy, checklist(description, inv))
+    const { stages, report, review } = await sample({}, target, design, proposal, scope)
+    assert.ok(!stages.includes('Proposal match'))
+    assert.equal(report.score?.values.delivery, null)
+    assert.equal(report.score?.earned, 53)
+    assert.equal(report.score?.possible, 60)
+    assert.equal(report.score?.total, 88)
+    assert.equal(report.score?.incomplete, true)
+    assert.equal(compose(review, 30).score?.previous, undefined)
+    assert.match(report.body, /88\/100 · Partial/)
+    assert.match(report.body, /Unrated.*Proposal match.*No confirmed proposal scope/)
+    assert.match(report.body, /35\/35.*Business logic/)
+    assert.match(report.body, /18\/25.*Architecture match/)
+    assert.match(report.body, /Full diff.*Incomplete analysis/)
+    assert.doesNotMatch(report.body, /Strong match|Level up/)
+  }
+})
+
+test('assessment without a proposal can stand on one area and filters empty reviewer suggestions', async () => {
+  const scope = resolve('', new Map(), new Map(), policy)
+  const { review, report } = await sample({}, new Map(), {}, proposal, scope)
+  assert.equal(report.score?.possible, 35)
+  assert.equal(report.score?.total, 100)
+  review.analysis.challenge = 'No challenge content provided.'
+  assert.doesNotMatch(compose(review).body, /No challenge content provided/)
+  const architectureOnly = await sample({ anchor: '0:head:99' }, target, design, proposal, scope)
+  assert.equal(architectureOnly.report.score?.possible, 25)
+  assert.equal(architectureOnly.report.score?.total, 72)
+  const unsupported = await sample({ anchor: '0:head:99' }, new Map(), {}, proposal, scope)
+  assert.equal(unsupported.report.score, undefined)
+})
+
+test('a referenced objective without changed tasks cannot earn task or acceptance points', async () => {
+  const description = 'Implements the proposal `openspec/changes/safe-payment-retries`.'
+  const selected = resolve(description, documents, documents, policy, checklist(description, inv))
+  const objective = { ...proposal, reference: 'objective', met: ['objective'] }
+  const { requests, report } = await sample({}, target, design, objective, selected)
+  const inputs = requests.map((input) => JSON.parse(input))
+  const assessment = inputs.find((r) => JSON.parse(r.prompt).stage === 'Proposal match')
+  assert.deepEqual(JSON.parse(assessment.prompt).brief.tasks, [])
+  assert.deepEqual(assessment.jsonSchema.properties.reference.enum, ['objective'])
+  assert.deepEqual(assessment.jsonSchema.properties.met.items.enum, ['objective'])
+  assert.deepEqual(report.score?.parts?.delivery, { earned: 16, possible: 16 })
+  assert.match(report.body, /16\/16.*Proposal match.*Objective only/)
+  assert.match(report.body, /PR description.*proposal.md.*Partial review/)
+  assert.doesNotMatch(report.body, /Task objective|Task 1\.2|Final delivery/)
+  const unsupported = await sample({}, target, design, { ...objective, met: ['tasks'] }, selected)
+  assert.equal(unsupported.report.score?.values.delivery, null)
 })

@@ -81,7 +81,7 @@ For direct Node.js development, install the dependencies above, configure `DB_UR
 
 ## Issuer contract
 
-The PR body takes precedence. Without declaration fields, IRF can [detect newly completed tasks](github-onboarding.md#read-a-review) in a single active checklist for partial review. For explicit scope use one proposal and unique string task IDs in the PR body. For example, the synthetic checkout PR declares
+The PR body takes precedence. Without declaration fields, IRF can [identify a proposal and completed tasks](github-onboarding.md#read-a-review) from a natural reference, a new change or a checklist diff. Inferred scope stays partial. For explicit scope use one proposal and unique string task IDs in the PR body. For example, the synthetic checkout PR declares
 
 ```text
 Proposal: openspec/changes/safe-payment-retries/proposal.md

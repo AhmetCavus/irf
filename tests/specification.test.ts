@@ -87,3 +87,105 @@ test('incomplete diffs, changed wording, archived, renamed or ambiguous checklis
   completed.delete(root + 'proposal.md')
   assert.equal(resolve('', documents, completed, policy, hint).scope, null)
 })
+
+function addedFile(path: string, text: string) {
+  const lines = text.trimEnd().split('\n')
+  return {
+    path,
+    status: 'added',
+    changes: lines.length,
+    patch: '@@ -0,0 +1,' + lines.length + ' @@\n' + lines.map((l) => '+' + l).join('\n'),
+  }
+}
+
+const freshTasks = '# Tasks\n\n- [x] 1.1 Retry\n- [X] 1.2 Preserve keys\n- [ ] 1.3 Reconcile\n'
+const freshDocs = new Map(documents).set(root + 'tasks.md', freshTasks)
+const newTasks = addedFile(root + 'tasks.md', freshTasks)
+const newProposal = addedFile(root + 'proposal.md', documents.get(root + 'proposal.md')!)
+
+test('a PR may introduce a proposal and an already checked checklist without declaring fields', () => {
+  const changes = inventory([newProposal, newTasks], 2, policy)
+  for (const description of [
+    '',
+    'Implements the proposal `openspec/changes/safe-payment-retries`.',
+    'See [the proposal](./' + root + 'proposal.md).',
+    'Implements proposal `safe-payment-retries`.',
+    'Implements the proposal safe-payment-retries.',
+    'Implements OpenSpec change `safe-payment-retries`.',
+  ]) {
+    const hint = checklist(description, changes)
+    const intent = resolve(description, new Map(), freshDocs, policy, hint)
+    assert.equal(hint?.root, root)
+    assert.equal(intent.scope?.source, description ? 'mention' : 'introduced')
+    assert.deepEqual(intent.scope?.tasks, ['1.1', '1.2'])
+    assert.equal(intent.scope?.delivery, 'partial')
+    assert.deepEqual(intent.deferred, ['1.3'])
+    assert.ok(intent.provisional)
+    assert.deepEqual(intent.gaps, [])
+  }
+})
+
+test('a new checklist on an existing proposal needs no previous unchecked lines', () => {
+  const baseline = new Map(documents)
+  baseline.delete(root + 'tasks.md')
+  const hint = checklist('', inventory([newTasks], 1, policy))
+  const intent = resolve('', baseline, freshDocs, policy, hint)
+  assert.equal(intent.scope?.source, 'checklist')
+  assert.deepEqual(intent.scope?.tasks, ['1.1', '1.2'])
+  assert.deepEqual(intent.gaps, [])
+})
+
+test('an unambiguous prose reference selects its own checklist and never imports old completions', () => {
+  const extra = { ...newTasks, path: 'openspec/changes/other/tasks.md' }
+  const changes = inventory([newTasks, extra], 2, policy)
+  const description = 'Implements ' + root + 'proposal.md. See also `' + root + '`.'
+  assert.deepEqual(
+    resolve(description, new Map(), freshDocs, policy, checklist(description, changes)).scope?.tasks,
+    ['1.1', '1.2'],
+  )
+  const noChecklist = inventory([extra], 1, policy)
+  const objective = resolve(description, freshDocs, freshDocs, policy, checklist(description, noChecklist))
+  assert.equal(objective.scope?.root, root)
+  assert.deepEqual(objective.scope?.tasks, [])
+  assert.deepEqual(objective.deferred, ['1.1', '1.2', '1.3'])
+  assert.equal(checklist(description + ' And openspec/changes/other.', changes)?.root, undefined)
+  assert.equal(checklist('', changes)?.root, undefined)
+  assert.equal(checklist('Tasks: 1.1\n' + description, changes), undefined)
+})
+
+test('a unique newly added proposal can identify the objective without inventing task IDs', () => {
+  const hint = checklist('', inventory([newProposal], 1, policy))
+  const head = new Map([[newProposal.path, documents.get(newProposal.path)!]])
+  const intent = resolve('', new Map(), head, policy, hint)
+  assert.equal(intent.scope?.source, 'introduced')
+  assert.deepEqual(intent.scope?.tasks, [])
+  assert.deepEqual(intent.gaps, [])
+  assert.equal(resolve('', head, head, policy, hint).scope, null)
+})
+
+test('new scope hints reject partial patches, conflicting revisions, renamed files and unsafe paths', () => {
+  const infer = (row: typeof newTasks, base = new Map<string, string>(), head = freshDocs, total = 1) =>
+    resolve('', base, head, policy, checklist('', inventory([row], total, policy))).scope
+  assert.equal(infer(newTasks, documents), null)
+  assert.equal(infer(newTasks, new Map(), documents), null)
+  assert.equal(infer(newTasks, new Map(), freshDocs, 2), null)
+  assert.equal(infer({ ...newTasks, changes: 99 }), null)
+  assert.equal(infer({ ...newTasks, patch: newTasks.patch.replace('Retry', 'Change') }), null)
+  const duplicate = freshTasks + '- [x] 1.1 Retry again\n'
+  assert.equal(
+    infer(addedFile(newTasks.path, duplicate), new Map(), new Map(freshDocs).set(newTasks.path, duplicate)),
+    null,
+  )
+  const noProposal = new Map(freshDocs)
+  noProposal.delete(newProposal.path)
+  assert.equal(infer(newTasks, new Map(), noProposal), null)
+  for (const text of [
+    'https://example.com/' + root,
+    '../' + root,
+    root + '../other',
+    'openspec/changes/archive/prior/proposal.md',
+    'openspec/changes/../proposal.md',
+  ]) {
+    assert.equal(checklist(text, inventory([], 0, policy))?.root, undefined)
+  }
+})
