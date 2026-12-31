@@ -46,17 +46,25 @@ export type Dimension = (typeof dimensions)[number]['key']
 export type Contribution = { earned: number; possible: number }
 export const scoringVersion = 3
 
+export function canAssessProposal(intent: Review['intent']) {
+  return Boolean(intent.scope && intent.gaps.every((g) => g.startsWith('Map acceptance criteria for task ')))
+}
+
 export function contributions({ analysis, intent }: Review) {
   const card = analysis.card
-  if (!card || !intent.scope || intent.gaps.some((g) => !g.startsWith('Map acceptance criteria for task ')))
-    return
-  const grades = { delivery: card.proposal, reliability: card.foundation, engineering: card.architecture }
+  if (!card) return
+  const grades = {
+    delivery: canAssessProposal(intent) ? card.proposal : undefined,
+    reliability: card.foundation,
+    engineering: card.architecture,
+  }
   const parts = {} as Record<Dimension, Contribution>
   for (const { key } of dimensions) {
     const grade = grades[key]
     const part = { earned: 0, possible: 0 }
     if (grade && 'met' in grade) {
       for (const [criterion, weight] of Object.entries(criteria[key])) {
+        if (key === 'delivery' && !intent.scope?.tasks.length && criterion !== 'objective') continue
         const met = grade.met.includes(criterion)
         if (!met && !grade.deductions.some((d) => d.criterion === criterion)) continue
         part.possible += weight

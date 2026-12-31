@@ -68,13 +68,21 @@ A review can take several minutes. Each request uses the configured local limits
 
 Read the recap first. **Start here** takes you to the changed implementation line that the reviewer thinks best explains the PR. The next sentence explains its role. The link opens the exact reviewed revision, or the merge base for a deletion. IRF checks the location against submitted lines and can show it even when the reviewer found no defect. The selection is a judgment call. Check the surrounding code, especially when behavior spans several files.
 
-A separate check can help you reproduce a consequential risk or verify a key assumption. If the combined assessment fails, IRF can still show a supported recap and a reduced score.
+A separate check can help you reproduce a consequential risk or verify a key assumption. If the combined assessment fails, IRF can still show a supported recap and a partial score.
 
 The whole comment fits within 2,000 characters, including **Review details**. Open those details for scope, material warnings and coverage limits. IRF keeps the complete inventory and CI evaluation internally. Use **Full diff** for every file. IRF never requests changes or decides whether you can merge.
 
-Comment `/irf review` on a ready PR. IRF reads the PR description first. If it contains no declaration fields, IRF looks for tasks that changed from unchecked to checked in a single active OpenSpec change. It verifies the transition against the diff and both revisions. Earlier completions are excluded. The report names the detected checklist and tasks and treats the review as partial. Checking a task supplies scope only and proves nothing about the implementation.
+Comment `/irf review` on a ready PR. An ordinary sentence such as “Implements the proposal `openspec/changes/safe-payment-retries`” is enough to identify the change. You can also link its `proposal.md` using a repository-relative path or write “Implements proposal `safe-payment-retries`”.
 
-For a final review, an ambiguous checklist, newly written tasks, changed task wording or a different scope, supply all four lines in the PR description. A partial declaration requires correction. The task IDs must occur in the linked change's tasks file. For example,
+IRF checks for a structured declaration first, then a single active change in the description. If neither is present, one newly introduced proposal or one changed checklist can identify the change. A reference in the description selects that proposal even when another checklist changed.
+
+- For a new `tasks.md`, IRF verifies the complete additions against the head document and includes only checked IDs.
+- For an existing checklist, IRF verifies each transition from open to checked against both revisions. Earlier completions and open tasks stay out of scope.
+- For a named or newly introduced proposal without task changes, IRF can compare the objective alone. It leaves task delivery, requirements and scope unrated.
+
+Inferred reviews are always partial. **Review details** identifies the source. Checkboxes describe the intended scope and cannot verify delivery.
+
+To request final review, resolve ambiguity or specify different tasks, supply all four fields below. A partial declaration requires correction. Each task ID must occur in the linked checklist.
 
 ```text
 Proposal: openspec/changes/safe-payment-retries/proposal.md
@@ -83,7 +91,7 @@ Delivery: partial
 Evidence: retry-success, response-loss
 ```
 
-Ask for a fresh review with `/irf review` after updating the PR. When neither source identifies the scope, IRF can review behavior only. Reviewers can question a risky choice in the proposal. Their interpretation can be wrong, so check the linked implementation.
+Ask for a fresh review with `/irf review` after updating the PR. When scope is unclear, IRF can still rate the business logic and architecture independently. Reviewers can question a risky choice in the proposal. Their interpretation can be wrong, so check the linked implementation.
 
 ### How scoring works
 
@@ -95,11 +103,11 @@ Read **Why this score?** beside each area. IRF uses a fixed point budget. The re
 | Business logic | 35 | Correctness 12, data integrity 10, edge cases 8, regressions 5 |
 | Architecture match | 25 | Boundaries 10, dependencies 7, consistency 5, maintainability 3 |
 
-Each assessed area needs a reason and a valid line in the implementation. Proposal match also needs a selected task. For architecture, IRF reads up to twelve guidance files and two prior implementations from the pinned target branch. **Review details** links to the selected source.
+Each assessed area needs a reason and a valid line in the implementation. Task-level proposal match also needs a selected task. Objective-only comparisons can earn up to 16 points. For architecture, IRF reads up to twelve guidance files and two prior implementations from the pinned target branch. **Review details** links to the selected source.
 
 A deduction identifies the material consequence, a proposed fix and the changed line. IRF asks for a second independent assessment before deducting points. A disagreement leaves that check unrated. Inspect the linked code even when a score is high. CI outcomes and separately identified risks stay visible. Formatting, missing tests and unchecked boxes carry no automatic penalty.
 
-A **Scoped** score can cover a partial delivery. **Partial** means some analysis or evidence was unavailable. IRF divides earned points by assessed points and rounds the percentage once. For example, with architecture unavailable and a confirmed data integrity defect, 40/40 and 25/35 give 65 of 75 assessed points, or **87/100**. A timeout reduces coverage. It carries no quality penalty. Without verified scope or any supported check, the review remains unscored. Partial reviews cannot earn badges or revision comparisons.
+A **Scoped** score can cover a partial delivery. **Partial** means some analysis or evidence was unavailable. IRF divides earned points by assessed points and rounds the percentage once. For example, with architecture unavailable and a confirmed data integrity defect, 40/40 and 25/35 give 65 of 75 assessed points, or **87/100**. A timeout reduces coverage. It carries no quality penalty. Without a usable proposal, up to 60 points remain available for business logic and architecture. Without any supported check, the review remains unscored. Partial reviews cannot earn badges or revision comparisons.
 
 A repeat request can reuse validated assessments in the same worker for up to one hour. The cache holds at most 64 reviews. IRF reads the current PR, diff, proposal, target guidance, CI observations and policy before reuse. A change to these inputs or to the rubric triggers fresh analysis. Unavailable or disputed assessments can run again. A restart clears the cache. Changes behind the same hosted agent connection may only become visible on a fresh assessment. The cache stores no prompts or patches and does not write model text to the database.
 

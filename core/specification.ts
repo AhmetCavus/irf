@@ -42,66 +42,103 @@ export function declaration(body: string) {
   }
 }
 
-// A filename only selects documents to inspect. Require matching checklist transitions
-// in both the PR diff and pinned documents before using them as partial review scope.
-export function checklist(body: string, changes: Inventory) {
-  if (/^\s*(Proposal|Tasks|Delivery|Evidence):/im.test(body)) return
-  const files = changes.files.filter((f) =>
-    /^openspec\/changes\/(?!archive\/)[a-zA-Z0-9][\w.-]*\/tasks\.md$/.test(f.path),
-  )
-  if (!files.length) return
-  if (files.length !== 1)
-    return {
-      reason: 'Multiple proposals have task changes. Specify the intended scope in the PR description.',
-    }
-  const file = files[0]
-  if (
-    !file.patch ||
-    file.unavailable ||
-    changes.files.length !== changes.total ||
-    file.previous ||
-    file.status !== 'modified'
-  )
-    return { reason: 'No complete checklist diff is available.' }
-  return { root: file.path.slice(0, -'tasks.md'.length), patch: file.patch }
+type ChangeFile = Inventory['files'][number]
+type Checklist =
+  | { reason: string; root?: undefined }
+  | { root: string; reason?: undefined; source: 'mention' | 'introduced' | 'checklist'; file?: ChangeFile }
+
+// Only select a repository-relative directory. Never follow links or search
+// other repositories for a matching change name.
+function mentionedChanges(body: string) {
+  const roots = new Set<string>()
+  const paths =
+    /(?:^|[\s(`"'\[])(?:\.\/)?(openspec\/changes\/(?!archive\/)[a-zA-Z0-9][\w.-]*?)(?:\/(?:proposal\.md)?)?(?=[\s)`"'\],;!?]|\.(?:\s|$)|$)/g
+  for (const match of body.matchAll(paths)) {
+    if (match[1] !== 'openspec/changes/archive') roots.add(match[1] + '/')
+  }
+  const names =
+    /\b(?:proposal|openspec change)[ \t]+(?:`([a-z0-9][\w.-]*)`|([a-z0-9]+(?:-[a-z0-9]+)+)(?=[\s,;!?]|\.(?:\s|$)|$))/gi
+  for (const match of body.matchAll(names)) {
+    const name = match[1] ?? match[2]
+    if (name !== 'archive') roots.add('openspec/changes/' + name + '/')
+  }
+  return roots
 }
 
-type Checklist = ReturnType<typeof checklist>
+export function checklist(body: string, changes: Inventory): Checklist | undefined {
+  if (/^\s*(Proposal|Tasks|Delivery|Evidence):/im.test(body)) return
+  const mentioned = mentionedChanges(body)
+  const candidates = new Set<string>()
+  for (const file of changes.files) {
+    const match = file.path.match(
+      /^(openspec\/changes\/(?!archive\/)[a-zA-Z0-9][\w.-]*\/)(tasks|proposal)\.md$/,
+    )
+    if (match && (match[2] === 'tasks' || file.status === 'added')) candidates.add(match[1])
+  }
+  const roots = mentioned.size ? mentioned : candidates
+  if (!roots.size) return
+  if (roots.size > 1)
+    return { reason: 'Multiple proposals found. Specify the intended scope in the PR description.' }
+  if (changes.files.length !== changes.total)
+    return { reason: 'The file list is incomplete. Specify the intended scope in the PR description.' }
+  const [root] = roots
+  const file = changes.files.find((f) => f.path === root + 'tasks.md')
+  const proposal = changes.files.find((f) => f.path === root + 'proposal.md')
+  if (proposal?.previous || proposal?.status === 'removed')
+    return {
+      reason: 'The proposal moved or was removed. Specify the current proposal in the PR description.',
+    }
+  if (
+    file &&
+    (file.unavailable || !file.patch || file.previous || !['added', 'modified'].includes(file.status))
+  )
+    return {
+      reason: 'The task changes could not be verified. Specify the intended tasks in the PR description.',
+    }
+  const source = mentioned.size ? 'mention' : proposal?.status === 'added' ? 'introduced' : 'checklist'
+  return { root, source, file }
+}
 
-function completedTasks(hint: Checklist, base: Documents, head: Documents) {
-  if (!hint?.root || !hint.patch) return
-  const root = hint.root
+function completedTasks(hint: Checklist | undefined, base: Documents, head: Documents) {
+  if (!hint?.root) return
+  const { root, source, file } = hint
   const path = root + 'proposal.md'
   const checklistPath = root + 'tasks.md'
-  if (!head.get(path)?.trim()) return
-  const before = base.get(checklistPath) ?? ''
-  const after = head.get(checklistPath) ?? ''
-  const removed = new Set(
-    hint.patch
-      .split('\n')
-      .filter((l) => l.startsWith('-'))
-      .map((l) => l.slice(1).trim()),
-  )
-  const open = new Set(before.split(/\r?\n/).map((l) => l.trim()))
-  const current = new Set(after.split(/\r?\n/).map((l) => l.trim()))
+  if (!head.get(path)?.trim() || (source === 'introduced' && base.has(path))) return
   const ids = new Set<string>()
-  for (const line of hint.patch.split('\n')) {
-    const checked = line.slice(1).trim()
-    const match = checked.match(/^[-*] \[x\]\s+([\w.-]+)\s+.+$/i)
-    if (!line.startsWith('+') || !match) continue
-    const unchecked = checked.replace(/\[x\]/i, '[ ]')
-    if (!removed.has(unchecked) || !open.has(unchecked) || !current.has(checked) || ids.has(match[1])) return
-    ids.add(match[1])
+  if (file?.patch) {
+    const added = file.status === 'added'
+    const after = head.get(checklistPath)
+    if (!after) return
+    if (added && base.has(checklistPath)) return
+    const lines = file.patch.split(/\r?\n/)
+    const additions = lines.filter((l) => l.startsWith('+')).map((l) => l.slice(1))
+    if (
+      added &&
+      (lines.some((l) => l.startsWith('-')) ||
+        additions.join('\n') !== after.replace(/\r\n/g, '\n').replace(/\n$/, ''))
+    )
+      return
+    const removed = new Set(lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1).trim()))
+    const open = new Set(
+      base
+        .get(checklistPath)
+        ?.split(/\r?\n/)
+        .map((l) => l.trim()),
+    )
+    const current = new Set(after.split(/\r?\n/).map((l) => l.trim()))
+    for (const line of additions) {
+      const checked = line.trim()
+      const match = checked.match(/^[-*] \[x\]\s+([\w.-]+)\s+.+$/i)
+      if (!match) continue
+      const unchecked = checked.replace(/\[x\]/i, '[ ]')
+      if (!added && (!removed.has(unchecked) || !open.has(unchecked))) return
+      if (!current.has(checked) || ids.has(match[1])) return
+      ids.add(match[1])
+    }
   }
-  if (!ids.size) return
-  return {
-    source: 'checklist' as const,
-    path,
-    root,
-    tasks: [...ids],
-    delivery: 'partial',
-    evidence: [] as string[],
-  }
+  if (!ids.size && source === 'checklist') return
+  return { source, path, root, tasks: [...ids], delivery: 'partial' as const, evidence: [] as string[] }
 }
 
 export function section(markdown: string, heading: string) {
@@ -129,7 +166,7 @@ function snapshot(files: Documents, root: string, gaps: Set<string>) {
       if (tasks.has(match[1])) gaps.add(repair)
       tasks.set(match[1], match[2])
     }
-    if (!tasks.size || !proposal.trim()) gaps.add(repair)
+    if (!proposal.trim()) gaps.add(repair)
   }
   // Apply the named proposal's deltas after the standing project requirements.
   for (const prefix of ['openspec/specs/', root + 'specs/']) {
@@ -187,7 +224,8 @@ export function resolve(body: string, base: Documents, head: Documents, policy: 
   const gaps = new Set<string>()
   const scopeIssue =
     !scope && hint
-      ? (hint.reason ?? 'No unambiguous tasks changed from open to complete in the selected checklist.')
+      ? (hint.reason ??
+        'Could not verify the proposal or task changes. Specify the intended scope in the PR description.')
       : undefined
   if (scopeIssue) gaps.add(scopeIssue)
   const baseline = snapshot(base, scope?.root ?? '', gaps)
@@ -213,7 +251,7 @@ export function resolve(body: string, base: Documents, head: Documents, policy: 
       gaps.add('Map acceptance criteria for task ' + task + ' in trusted policy.')
   }
   if (
-    scope &&
+    scope?.tasks.length &&
     ![...candidate.requirements.values()].some((r) => r.path.startsWith(scope.root)) &&
     !section(candidate.proposal ?? '', 'Acceptance')
   )

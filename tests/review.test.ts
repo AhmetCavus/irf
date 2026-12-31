@@ -1060,3 +1060,68 @@ test('assessments expire without renewal and are evicted in insertion order', ()
   assert.deepEqual(cache.read('0', 4000001), {})
   assert.deepEqual(cache.read('1', 4000001), value)
 })
+
+test('the worker loads one introduced change, scores only checked tasks and keeps the checklist private', async () => {
+  for (const reference of [true, false]) {
+    const p = repeatedReview()
+    p.live.body = reference ? 'Implements the proposal `openspec/changes/safe-payment-retries`.' : ''
+    const tasks = Array.from({ length: 12 }, (_, i) => '1.' + (i + 1))
+    const text = tasks
+      .map((id) => '- [x] ' + id + ' Private task canary')
+      .concat('- [ ] 2.1 Archive after release')
+      .join('\n')
+    const head = new Map(documents).set(root + 'tasks.md', text)
+    const files = p.services.github.files
+    p.live.total = 3
+    p.services.github.files = async (...args) => {
+      const diff = await files(...args)
+      for (const path of [root + 'tasks.md', root + 'proposal.md']) {
+        const lines = head.get(path)!.split('\n')
+        diff.files.push({
+          path,
+          previous: undefined,
+          status: 'added',
+          changes: lines.length,
+          patch: '@@ -0,0 +1,' + lines.length + ' @@\n' + lines.map((l) => '+' + l).join('\n'),
+        })
+      }
+      return diff
+    }
+    p.services.github.tree = async (sha) => ({ blobs: new Map([[root + 'tasks.md', sha]]), gaps: [] })
+    p.services.github.documents = async (blobs, selected) => {
+      assert.equal(selected, root)
+      return { files: blobs.get(root + 'tasks.md') === p.live.head ? head : new Map(), gaps: [] }
+    }
+    const generate = p.services.generate
+    let received: string[] = []
+    p.services.generate = async (local, input) => {
+      const request = JSON.parse(input.prompt)
+      if (request.stage === 'Proposal match') received = request.brief.tasks.map(([id]: string[]) => id)
+      return generate(local, input)
+    }
+    await p.review()
+    assert.deepEqual(received, tasks)
+    assert.deepEqual(p.records[0].tasks, tasks)
+    assert.equal(p.records[0].score?.parts?.delivery.earned, 12)
+    const report = p.publications[0].text
+    assert.match(report, reference ? /PR description.*tasks.md/ : /New proposal.*tasks.md/)
+    assert.match(report, /12 tasks.*Partial review/)
+    assert.doesNotMatch(
+      JSON.stringify([p.records, p.job(), report]),
+      /Private task canary|Archive after release|Supply exactly one Proposal/,
+    )
+    assert.ok(report.length <= 2000)
+  }
+})
+
+test('incomplete document reads never convert a mention into a verified task claim', async () => {
+  const p = repeatedReview()
+  p.live.body = 'Implements the proposal `openspec/changes/safe-payment-retries`.'
+  p.services.github.documents = async () => ({ files: documents, gaps: ['Unavailable document'] })
+  await p.review()
+  assert.deepEqual(p.requests, ['review', 'Business logic'])
+  assert.deepEqual(p.records[0].tasks, [])
+  assert.equal(p.records[0].score?.possible, 22)
+  assert.equal(p.records[0].score?.values.delivery, null)
+  assert.match(p.publications[0].text, /Unrated.*Proposal match/)
+})

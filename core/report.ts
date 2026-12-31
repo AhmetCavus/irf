@@ -50,6 +50,8 @@ function fileProgress(included: number, total: number) {
 
 // Keep optional checks about the product. Always surface a material risk.
 function practical(check: string) {
+  if (/^no (?:challenge|check|suggestion)(?: content)? (?:provided|available)[.!]?$/i.test(check))
+    return false
   if (/^(?:try|check|test|verify)(?: it| this)?(?: in the (?:app|product|application))?[.!]$/i.test(check))
     return false
   return !/\b(?:file \d+|scenario text|supplied evidence|spec change|compare against the implementation|checklist|specification|proposal|task \d+|assertions?|the (?:patch|diff)|test coverage)\b/i.test(
@@ -60,6 +62,7 @@ function practical(check: string) {
 function scoreTable(
   card: NonNullable<Analysis['card']>,
   parts: NonNullable<Score['parts']>,
+  intent: Intent,
   fileLink: (index: number, side: string, line: number, short: boolean) => string,
 ) {
   const citations = new Map<string, string>()
@@ -76,7 +79,10 @@ function scoreTable(
   }
   const evidence = { delivery: card.proposal, reliability: card.foundation, engineering: card.architecture }
   const missing = {
-    delivery: 'No supported task assessment.',
+    delivery:
+      !intent.scope || intent.gaps.includes(repair)
+        ? 'No confirmed proposal scope. Only supported areas count.'
+        : 'No supported task assessment.',
     reliability: 'No supported assessment of the business rules.',
     engineering: card.architectureFailed
       ? 'No supported target comparison.'
@@ -90,7 +96,12 @@ function scoreTable(
       lines.push(`| Unrated | **${title}** · ${missing[key]} |`)
       continue
     }
-    const task = key === 'delivery' && card.proposal ? ' · Task ' + safe(card.proposal.reference) : ''
+    const task =
+      key === 'delivery' && card.proposal
+        ? intent.scope?.tasks.length
+          ? ' · Task ' + safe(card.proposal.reference)
+          : ' · Objective only'
+        : ''
     const unknown = weight > possible ? ' · ' + (weight - possible) + ' unrated' : ''
     const reasons = [safe(grade.reason)]
     for (const [criterion, points] of Object.entries(criteria[key])) {
@@ -151,13 +162,19 @@ export function compose(review: Review, previous?: number) {
   const rows: string[] = []
   const { overview, comparison, strength, challenge, scenario, card } = analysis
   const illustrated = Boolean(card || (challenge && overview))
-  if (scope?.source === 'checklist' && !intent.gaps.includes(repair)) {
-    const tasks = scope.tasks.slice(0, 6).join(', ') + (scope.tasks.length > 6 ? ' …' : '')
+  if (scope && scope.source !== 'description' && !intent.gaps.includes(repair)) {
+    const count = scope.tasks.length
+    const tasks = scope.tasks.slice(0, 6).join(', ') + (count > 6 ? ' … (' + count + ' tasks)' : '')
+    const file = count ? 'tasks.md' : 'proposal.md'
+    const source = { mention: 'PR description', introduced: 'New proposal', checklist: 'Detected from' }[
+      scope.source
+    ]
     rows.push(
-      'Detected from ' +
-        link(scope.root + 'tasks.md', head, undefined, scope.root.split('/')[2] + '/tasks.md') +
+      source +
+        ' ' +
+        link(scope.root + file, head, undefined, scope.root.split('/')[2] + '/' + file) +
         ' · ' +
-        safe(tasks) +
+        (count ? safe(tasks) : 'Objective only') +
         ' · Partial review',
     )
   }
@@ -192,7 +209,7 @@ export function compose(review: Review, previous?: number) {
           `**Coverage** · ${score.earned} of ${score.possible} assessed points earned · ${analysis.examined.length}/${inventory.total} files reviewed`,
         )
       } else if (score?.limited) title += ' · Scoped'
-      table = scoreTable(card, parts, fileLink)
+      table = scoreTable(card, parts, intent, fileLink)
       summary.push(table)
     }
     if (card.uncertain) {
@@ -271,7 +288,7 @@ export function compose(review: Review, previous?: number) {
   }
   if (challenge && overview && !card) {
     const { file, side, line } = overview.anchor
-    if (!view.groups.length)
+    if (!view.groups.length && practical(challenge))
       summary.push('**Try this** · ' + safe(challenge) + '  \n' + fileLink(file, side, line, true))
     if (!comparison)
       summary.push(

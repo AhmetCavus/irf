@@ -383,9 +383,9 @@ The decision IDs preserve discovery order. The action and verification examples 
 
 **Context** · A diff alone cannot establish the issuer’s intent. The issuer owns that declaration.
 
-**Decision** · Require every PR to name the affected proposal explicitly, including one-file changes. Resolve linked tasks and criteria.
+**Decision** · Prefer an explicit proposal and task declaration, including for one-file changes. Resolve linked tasks and criteria. For advisory Observe reviews, a single active proposal referenced in prose, a newly introduced change or a verified checklist diff may supply partial scope. This accommodates PRs that introduce their own proposal and completed checklist. Only an explicit declaration can request final delivery.
 
-**Consequence** · Flag absent or ambiguous references and explain the repair. Apply the level chosen in AD-020.
+**Consequence** · Flag absent or ambiguous references and explain the repair. Keep supported implementation assessments independent. Inferred scope cannot establish compliance or change the level chosen in AD-020.
 
 **Verification** · A plausible branch name and matching filename cannot rescue a missing proposal reference.
 

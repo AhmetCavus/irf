@@ -11,8 +11,8 @@ import {
 } from './analysis.ts'
 import type { Inventory } from './inventory.ts'
 import { reviewChanges, topic, type Checkpoint } from './passes.ts'
-import { criteria, type Dimension } from './score.ts'
-import { repair, section, type Intent } from './specification.ts'
+import { canAssessProposal, criteria, type Dimension } from './score.ts'
+import { section, type Intent } from './specification.ts'
 
 type File = Inventory['files'][number]
 const code = (f: File) =>
@@ -65,8 +65,7 @@ const action = explanation.refine(
     ),
 )
 const failure = z.strictObject({ anchor, impact: action, fix: action })
-function checks(key: Dimension) {
-  const names = Object.keys(criteria[key])
+function checks(key: Dimension, names = Object.keys(criteria[key])) {
   return {
     // Repeated positive evidence counts once. Duplicate or conflicting
     // deductions still invalidate the assessment.
@@ -84,6 +83,7 @@ const outcome = explanation.refine((text) => /^(?:When|If|After|Before) [^,]+, \
 const foundation = z.strictObject({ ...summary.shape, reason: outcome, ...checks('reliability') })
 const reference = z.string().min(1).max(80)
 const grade = z.strictObject({ reference, anchor, reason: explanation, ...checks('delivery') })
+const objectiveGrade = grade.extend(checks('delivery', ['objective']))
 const architectureGrade = grade.extend({ ...checks('engineering') })
 type Grade = z.infer<typeof grade>
 export type Card = {
@@ -165,8 +165,7 @@ function schema(shape: typeof foundation | typeof grade, choices: string[], refs
           '^(You can now|Users can now|The app now|The service now|The change lets) [a-z ]+[a-z][.]$'
       if (zodSchema === prose) jsonSchema.pattern = '^[A-Z][a-z ]+[a-z][.]$'
       if (zodSchema === explanation)
-        jsonSchema.pattern =
-          '^(The change|The implementation|Users can|The service|The app) [a-z ]+[a-z][.]$'
+        jsonSchema.pattern = '^(The change|The implementation|Users can|The service|The app) [a-z ]+[a-z][.]$'
       if (zodSchema === outcome) jsonSchema.pattern = '^(When|If|After|Before) [a-z ]+[a-z], [a-z ]+[a-z][.]$'
       if (zodSchema === action) {
         jsonSchema.pattern = '^[A-Z][a-z ]+[a-z][.]$'
@@ -194,6 +193,9 @@ function requests(local: Local, intent: Intent, inv: Inventory, baseline: Source
   const patches: { file: number; path: string; patch: string; cite: string[] }[] = []
   const choices = () => patches.flatMap((p) => p.cite)
   const brief = context(intent)
+  const objectiveOnly = brief.tasks.length === 0
+  const proposalSchema = objectiveOnly ? objectiveGrade : grade
+  const references = objectiveOnly ? ['objective'] : (intent.scope?.tasks ?? [])
   const sources = [...baseline].map(([path, text], index) => ({
     id: String(index + 1),
     path,
@@ -224,19 +226,23 @@ function requests(local: Local, intent: Intent, inv: Inventory, baseline: Source
       'Compare the implementation with the objective and only the listed tasks. Explain the decisive match or discrepancy. Checkboxes are not evidence.',
     prompt: JSON.stringify({
       stage: 'Proposal match',
-      expectations: {
-        objective: 'The change serves the stated goal',
-        tasks: 'The selected tasks work in the implementation',
-        requirements: 'The implementation respects acceptance conditions in the brief',
-        scope: 'Changes stay within the requested behavior',
-      },
+      expectations: objectiveOnly
+        ? { objective: 'The change serves the stated goal' }
+        : {
+            objective: 'The change serves the stated goal',
+            tasks: 'The selected tasks work in the implementation',
+            requirements: 'The implementation respects acceptance conditions in the brief',
+            scope: 'Changes stay within the requested behavior',
+          },
       patches,
       brief,
-      review:
-        'Compare the added lines with the selected tasks. Choose the most important task ID as reference. Use the reason to describe the behavior visible in the code. Keep all task labels and numbers in the reference field only.' +
-        reasons,
+      review: objectiveOnly
+        ? 'Compare only the stated objective with the implementation. Do not infer completion of any task.' +
+          reasons
+        : 'Compare the added lines with the selected tasks. Choose the most important task ID as reference. Use the reason to describe the behavior visible in the code. Keep all task labels and numbers in the reference field only.' +
+          reasons,
     }),
-    jsonSchema: schema(grade, choices(), intent.scope?.tasks ?? []),
+    jsonSchema: schema(proposalSchema, choices(), references),
   })
   const architecture = () => ({
     instructions:
@@ -305,7 +311,9 @@ function requests(local: Local, intent: Intent, inv: Inventory, baseline: Source
   }
   return {
     logic: choices().length ? contextual(logic()) : undefined,
-    proposal: intent.scope && !intent.gaps.includes(repair) ? contextual(proposal()) : undefined,
+    proposal: canAssessProposal(intent) ? contextual(proposal()) : undefined,
+    proposalSchema,
+    references,
     architecture: sources.length ? fits(architecture()) : undefined,
     choices: new Set(choices()),
     sources,
@@ -331,7 +339,7 @@ export async function reviewPull(
 ): Promise<Analysis | null> {
   const stages = ['Business logic', 'Proposal match', 'Architecture match'] as const
   const possible = Boolean(local && inv.files.some(usable))
-  const scoped = Boolean(intent.scope && !intent.gaps.includes(repair))
+  const scoped = canAssessProposal(intent)
   const extra = possible
     ? Number(!reuse?.foundation) +
       Number(scoped && !reuse?.proposal) +
@@ -449,8 +457,8 @@ export async function reviewPull(
     const proposal =
       reuse?.proposal ??
       (await assess(stages[1], plan.proposal, (raw) => {
-        const parsed = grade.safeParse(raw)
-        if (!parsed.success || !intent.scope?.tasks.includes(parsed.data.reference)) return
+        const parsed = plan.proposalSchema.safeParse(raw)
+        if (!parsed.success || !plan.references.includes(parsed.data.reference)) return
         if (supported(parsed.data, inv, plan.choices, [JSON.stringify(context(intent)), ...sourceTexts]))
           return parsed.data
       }))
